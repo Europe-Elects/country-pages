@@ -1378,11 +1378,11 @@ function applyColorMode(list, kind) {
       if (kind === 'poll') { x.colorAt = () => ide.color; x.tagAt = () => ide.name; x.thinAt = () => false; x.dashAt = () => false; x.interest = ''; }
     } else Object.assign(x, x.aff);
   });
-  // Seats: ideology order in Ideology mode (largest party first within an ideology), affiliation order otherwise.
+  // Seats: always left to right by ideology in both colour modes (largest party first within an ideology; sheet order breaks ties).
   if (kind === 'seat' && list) {
     list.forEach((x, i) => { if (x._ord == null) x._ord = i; });
     const last = (x) => x.vals[x.vals.length - 1] || 0;
-    list.sort(COLOR_MODE === 'ideo' ? (a, b) => ideoRank(a.ide && a.ide.name) - ideoRank(b.ide && b.ide.name) || last(b) - last(a) : (a, b) => a._ord - b._ord);
+    list.sort((a, b) => ideoRank(a.ide && a.ide.name) - ideoRank(b.ide && b.ide.name) || last(b) - last(a) || a._ord - b._ord);
   }
 }
 // Seat / stack order in Ideology mode, left to right (Diverse in the centre). Ideologies not listed here go to the end.
