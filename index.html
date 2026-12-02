@@ -1309,7 +1309,12 @@ function buildChambers(rows, cfg, parties, alliances) {
       if (gEu && EUROPARTY_COLORS[gEu]) { famKey = gEu; soft = EUROPARTY_COLORS[gEu]; color = soft; }
       else if (ori) { famKey = ori.europarty; soft = ori.color; color = ori.color; tag = ori.label; }
       else if (isAlliance && ent.soft && !eu) { soft = ent.color; color = ent.color; tag = ent.softLabel; }
-      return { ide: ideoOf(ent), a: toLatin(ent ? ent.abbr : (g(o, 'Abbreviation') || g(o, 'Party (as given)'))), title: ent ? ent.english : g(o, 'Party (as given)'),
+      // As in the social-media bar charts: fill = Europarty; no Europarty = stripes in the ideology colour;
+      // the EP group is drawn as an outline (box) around the segment.
+      const ide0 = ideoOf(ent);
+      if (ent && !eu && ide0.color && ide0.color !== NONE) { soft = ide0.color; color = ide0.color; }
+      const ring = IS_EU && g1 && g1 !== 'NI' ? (EUROPARTY_COLORS[GROUP_TO_EUROPARTY[g1]] || '') : '';
+      return { ide: ide0, ring, a: toLatin(ent ? ent.abbr : (g(o, 'Abbreviation') || g(o, 'Party (as given)'))), title: ent ? ent.english : g(o, 'Party (as given)'),
         color, soft: !!soft, eu: famKey, tag, entityId: ent ? ent.entityId : '', vals: keys.map((k) => num(o, k)),
         memberIds: ent && ent.members ? ent.members.map((m) => m.party && m.party.entityId).filter(Boolean) : [] };
     }).filter((sg) => sg.vals.some((v) => v > 0));
@@ -1366,10 +1371,10 @@ function ideoOf(ent) {
 function applyColorMode(list, kind) {
   (list || []).forEach((x) => {
     if (!x.aff) x.aff = kind === 'poll' ? { color: x.color, colorAt: x.colorAt, thinAt: x.thinAt, dashAt: x.dashAt, tag: x.tag, tagAt: x.tagAt, soft: x.soft, interest: x.interest }
-      : { color: x.color, soft: x.soft, tag: x.tag };
+      : { color: x.color, soft: x.soft, tag: x.tag, ring: x.ring || '' };
     const ide = x.ide || { name: '', color: NONE };
     if (COLOR_MODE === 'ideo') {
-      x.color = ide.color; x.tag = ide.name; x.soft = false;
+      x.color = ide.color; x.tag = ide.name; x.soft = false; x.ring = '';
       if (kind === 'poll') { x.colorAt = () => ide.color; x.tagAt = () => ide.name; x.thinAt = () => false; x.dashAt = () => false; x.interest = ''; }
     } else Object.assign(x, x.aff);
   });
@@ -1388,6 +1393,9 @@ const ideoRank = (name) => { const k = norm(name).replace(/-/g, ' '); const i = 
 const modeToggle = () => `<span class="cmode" role="group" aria-label="Colour parties by"><span class="cm-l">Colour by</span><button type="button" data-m="aff" aria-pressed="${COLOR_MODE === 'aff'}">Affiliation</button><button type="button" data-m="ideo" aria-pressed="${COLOR_MODE === 'ideo'}">Ideology</button></span>`;
 const modeNote = () => (COLOR_MODE === 'ideo' ? `<p class="note-s" style="margin:0">Colours show each party's main ideology (first entry in our party database); alliances take the most common ideology of their members; in the polling average, an alliance marked Diverse left or Diverse right in our alliance database shows that instead. See the ideology legend below.</p>` : '');
 const segBg = (sg) => (sg.soft ? stripes(sg.color) : sg.color);
+// Seat segment: Europarty fill (or ideology stripes) inside an outline in the EP group's colour.
+const segStyle = (sg) => `background:${segBg(sg)}` + (sg.ring ? `;box-shadow:inset -1px 0 0 #fff,inset 0 0 0 2px ${sg.ring},inset 0 0 0 3px #fff` : '');
+const dotStyle = (bg, ring) => `background:${bg}` + (ring ? `;box-shadow:0 0 0 1.5px #fff,0 0 0 3px ${ring};margin:0 3px` : '');
 let PARLS = [];
 function viewParliament(cfg, parties) {
   const chambers = (cfg.chambers || []).slice();
@@ -1422,14 +1430,17 @@ function viewParliament(cfg, parties) {
     return `<section class="card parl" data-c="${ci}">
     <div class="meta"><span>${typeLabel(c.type) && chambers.length > 1 ? `<span class="label">${esc(typeLabel(c.type))}</span> ` : ''}<strong>${esc(c.name)}</strong> · <span class="parl-seats">${c.totals[last]}</span> seats · <span class="parl-when"></span></span><span class="muted parl-maj"></span></div>
     ${controls}
-    <div class="seatwrap"><div class="seatbar" role="img">${c.segs.map((sg, i) => `<div data-i="${i}" style="flex:${sg.vals[last] || 0} 0 0;background:${segBg(sg)}"></div>`).join('')}</div>
+    <div class="seatwrap"><div class="seatbar" role="img">${c.segs.map((sg, i) => `<div data-i="${i}" style="flex:${sg.vals[last] || 0} 0 0;${segStyle(sg)}"></div>`).join('')}</div>
     <div class="majline" aria-hidden="true"></div></div>
     <div class="coal" aria-live="polite" hidden></div>
     <div class="keys" role="group" aria-label="Parties: click to add to or remove from a coalition"></div>
     <p class="note-s" style="margin:0">Click on party names to build a coalition: they move to the left of the bar, in the order you pick them, and their seats are added up against the majority.</p>
-    ${c.segs.some((sg) => sg.soft) ? `<p class="note-s" style="margin:0;display:flex;align-items:center;gap:6px"><span class="dot" style="background:${stripes('#8A9099')}"></span>Striped: no ${AFF_WORD_L()}, but an EP group or (~) an affiliation with a related organisation</p>` : ''}
+    ${COLOR_MODE === 'aff' && c.segs.some((sg) => sg.soft || sg.ring) ? `<p class="note-s" style="margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px">`
+      + `<span style="display:inline-flex;align-items:center;gap:6px"><span class="dot" style="${dotStyle('#3399FF', '#FF0000')}"></span>Fill: ${AFF_WORD_L()}${IS_EU ? ' · outline: EP group' : ''}</span>`
+      + (c.segs.some((sg) => sg.soft) ? `<span style="display:inline-flex;align-items:center;gap:6px"><span class="dot" style="background:${stripes('#8A9099')}"></span>Striped: no ${AFF_WORD_L()}, coloured by ideology</span>` : '')
+      + `</p>` : ''}
     <div class="parl-hist" hidden>${c.elections.map((e, i) => { const tot = c.totals[i] || c.segs.reduce((a, sg) => a + (sg.vals[i] || 0), 0), maj = Math.floor(tot / 2) + 1;
-      return `<div class="hrow"><span class="hlbl">${esc(e.label)}</span><div class="seatwrap"><div class="seatbar sm" role="img" aria-label="${esc(e.label)}: ${esc(c.segs.filter((sg) => sg.vals[i] > 0).map((sg) => `${sg.a} ${sg.vals[i]}`).join(', '))}">${c.segs.map((sg) => (sg.vals[i] > 0 ? `<div style="flex:${sg.vals[i]} 0 0;background:${segBg(sg)}" title="${esc(sg.a + (sg.tag ? ' (' + sg.tag + ')' : '') + ': ' + sg.vals[i])}"></div>` : '')).join('')}</div><div class="majline" aria-hidden="true" style="left:${(maj / tot * 100).toFixed(2)}%"></div></div><span class="htot">${tot}</span></div>`; }).reverse().join('')}</div></section>`;
+      return `<div class="hrow"><span class="hlbl">${esc(e.label)}</span><div class="seatwrap"><div class="seatbar sm" role="img" aria-label="${esc(e.label)}: ${esc(c.segs.filter((sg) => sg.vals[i] > 0).map((sg) => `${sg.a} ${sg.vals[i]}`).join(', '))}">${c.segs.map((sg) => (sg.vals[i] > 0 ? `<div style="flex:${sg.vals[i]} 0 0;${segStyle(sg)}" title="${esc(sg.a + (sg.tag ? ' (' + sg.tag + ')' : '') + ': ' + sg.vals[i])}"></div>` : '')).join('')}</div><div class="majline" aria-hidden="true" style="left:${(maj / tot * 100).toFixed(2)}%"></div></div><span class="htot">${tot}</span></div>`; }).reverse().join('')}</div></section>`;
   }).join('');
 }
 // Coalition builder: parties picked by clicking their name, per chamber, in click order. Kept by chamber name and
@@ -1447,10 +1458,10 @@ function setParlYear(ci, i) {
   barEl.querySelectorAll('div').forEach((d) => { const sg = c.segs[+d.dataset.i]; const n = sg.vals[i] || 0, p = pos(sg);
     d.style.flexGrow = n; d.style.order = p >= 0 ? p : 1000 + +d.dataset.i; d.classList.toggle('off', pick.length > 0 && p < 0);
     d.title = `${sg.a}${sg.tag ? ' (' + sg.tag + ')' : ''} – ${sg.title}: ${n}`; });
-  const live = c.segs.map((sg, si) => ({ k: segKey(sg), p: pos(sg), si, a: sg.a, tag: sg.tag, title: sg.title, bg: segBg(sg), soft: sg.soft, n: sg.vals[i] || 0 })).filter((x) => x.n > 0);
+  const live = c.segs.map((sg, si) => ({ k: segKey(sg), p: pos(sg), si, a: sg.a, tag: sg.tag, title: sg.title, bg: segBg(sg), ring: sg.ring, soft: sg.soft, n: sg.vals[i] || 0 })).filter((x) => x.n > 0);
   const inC = live.filter((x) => x.p >= 0).sort((a, b) => a.p - b.p), outC = live.filter((x) => x.p < 0);
   barEl.setAttribute('aria-label', `Seats ${e.label}: ` + [...inC, ...outC].map((x) => `${x.a} ${x.n}`).join(', '));
-  const keyHtml = (x) => `<button type="button" class="key" data-k="${esc(x.k)}" aria-pressed="${x.p >= 0}" title="${esc(x.title)}${x.soft ? (' · no ' + AFF_WORD_L() + ' (EP group or related organisation only)') : ''}"><span class="dot" style="background:${x.bg}"></span><strong>${esc(x.a)}</strong>${x.tag ? ` <span class="muted">(${esc(x.tag)})</span>` : ''} ${x.n}</button>`;
+  const keyHtml = (x) => `<button type="button" class="key" data-k="${esc(x.k)}" aria-pressed="${x.p >= 0}" title="${esc(x.title)}${x.soft ? (' · no ' + AFF_WORD_L() + ': striped in its ideology colour') : ''}"><span class="dot" style="${dotStyle(x.bg, x.ring)}"></span><strong>${esc(x.a)}</strong>${x.tag ? ` <span class="muted">(${esc(x.tag)})</span>` : ''} ${x.n}</button>`;
   const keysEl = el.querySelector('.keys');
   keysEl.classList.toggle('picking', inC.length > 0);
   keysEl.innerHTML = inC.map(keyHtml).join('') + (inC.length && outC.length ? '<span class="ksep" aria-hidden="true"></span>' : '') + outC.map(keyHtml).join('');
