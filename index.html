@@ -1512,12 +1512,13 @@ const EUROPARTY_TO_GROUP = { 'EPP': 'EPP', 'PES': 'S&D', 'ECR': 'ECR', 'ALDE': '
 const groupLabel = (g2) => ({ 'Greens/EFA': 'G/EFA', 'Renew': 'RE' }[g2] || g2);
 // Chart label format: ABBR (EUROPARTY–EP GROUP). The group part is the party's actual EP group only: a party in a
 // Europarty but without MEPs / unaffiliated in the EP shows just the Europarty (e.g. Resni.ca (ESN), not ESN–ESN).
-// Outside the EU only the Europarty is shown.
+// Outside the EU only the Europarty is shown. An EP group without a Europarty is written with a star for the
+// missing Europarty: Sumar (*–LEFT).
 const partyTag = (europarty, epGroup) => {
   if (!IS_EU) return epName(europarty);
   const grp = groupLabel(epGroup || '');
   const ep = epName(europarty);
-  return ep && grp ? `${ep}–${grp}` : (ep || grp);
+  return grp ? `${ep || '*'}–${grp}` : ep;
 };
 // Label tag including stated interest to join: membership as usual, interest marked with an arrow,
 // e.g. PP (→EPP–→EPP), KE (ALDE→ECR–RE). A membership always wins over the default group of a Europarty.
@@ -1528,7 +1529,7 @@ const fullTag = (europarty, epGroup, p) => {
   if (!IS_EU) return eu;
   let grp = groupLabel(epGroup || '');
   if (grpI && groupLabel(grpI) !== grp) grp = grp ? `${grp}→${groupLabel(grpI)}` : `→${groupLabel(grpI)}`;
-  return eu && grp ? `${eu}–${grp}` : (eu || grp);
+  return grp ? `${eu || '*'}–${grp}` : eu;
 };
 const interestTag = (p) => (p && (p.euInterest || (IS_EU && p.epInterest)) ? 'y' : '');
 // colour of the Europarty a party wants to join (Europarty interest first, else the Europarty of the EP group)
@@ -1640,7 +1641,7 @@ function buildPolling(data, parties, calendarRows, countryName, alliances) {
     } else if (al) {
       // Alliances (e.g. CDU/CSU, PD-ASHM) take the colour and group of their Europarty affiliation.
       color = al.color; abbr = latinAbbr(al.abbr || abbr, pp.roman); name = al.english || name;
-      tag = al.europarty === 'None' ? (IS_EU ? groupLabel(al.epGroup || '') : '') : (al.europarty.includes('|') ? epName(al.europarty) : partyTag(al.europarty, al.epGroup));
+      tag = al.europarty === 'None' ? (IS_EU && al.epGroup ? `*–${groupLabel(al.epGroup)}` : '') : (al.europarty.includes('|') ? epName(al.europarty) : partyTag(al.europarty, al.epGroup));
       via = viaMembers(al.europarty === 'None' ? [] : al.europarty.split('|'), (al.members || []).map((x) => x.party));
     } else {
       // Joint lists without an alliance record ("A/B", "A–B"): use the first member party found.
