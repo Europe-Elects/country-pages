@@ -68,6 +68,7 @@ HOUSE_BIN_DAYS = 14   # fortnights, counted from election day
 HOUSE_PARTY_MIN = 3.0  # parties shown: average share of at least this much over the period (points) ...
 HOUSE_PARTY_MAX = 8    # ... at most this many, largest first; everything else is "Others"
 HOUSE_SCATTER_MIN = 3  # scatter vs sampling needs at least this many compared polls
+HOUSE_PERIODS = [('election', 'Since the last election'), ('5y', 'Past 5 years'), ('all', 'All polls')]
 HOUSE_DEFAULT_N = 1000  # sample size assumed for polls that report none (and no median for the country)
 
 
@@ -435,31 +436,42 @@ def house_all(apopod, results):
         if eday <= dt.date.today() and eday > latest.get((iso, area), dt.date.min):
             latest[(iso, area)] = eday
     out = []
-    for (iso, area), since in sorted(latest.items()):
+    five = dt.date.today() - dt.timedelta(days=round(5 * 365.25))
+    for (iso, area), last_election in sorted(latest.items()):
         path = os.path.join(apopod, iso.lower() + '.ropf')
         if not os.path.exists(path):
             continue
         with open(path, encoding='utf-8') as fh:
             polls, parties = read_polls(fh.read())
-        h = cycle_house_effects(polls, parties, iso, area, since)
-        if h:
-            out.append(h)
+        mine = [p['fe'] for p in polls if p['a'] == area]
+        if not mine:
+            continue
+        first = min(mine) - dt.timedelta(days=1)
+        # Three periods: since the latest election, the past 5 years, and every poll in the file.
+        # A period that covers exactly the same polls as a shorter one is still listed, so the toggle always works.
+        for period, _ in HOUSE_PERIODS:
+            start = last_election if period == 'election' else max(five, first) if period == '5y' else first
+            h = cycle_house_effects(polls, parties, iso, area, start)
+            if h:
+                h['period'] = period
+                h['election'] = last_election
+                out.append(h)
     return out
 
 
 def house_table(house):
-    rows = [['ISO-2', 'Country', 'Area', 'Since election', 'Pollster', 'First poll', 'Last poll', 'Polls', 'Polls compared',
+    rows = [['ISO-2', 'Country', 'Area', 'Period', 'From', 'Pollster', 'First poll', 'Last poll', 'Polls', 'Polls compared',
              'Mean sample size', 'Party', 'House effect (pts, + = above other pollsters)', 'Scatter vs sampling']]
     for h in house:
         for r in h['rows']:
             for k, lab in zip(h['keys'], h['parties']):
                 if k in r['eff']:
-                    rows.append([h['iso'], COUNTRY.get(h['iso'], h['iso']), h['area'], h['since'].isoformat(),
+                    rows.append([h['iso'], COUNTRY.get(h['iso'], h['iso']), h['area'], dict(HOUSE_PERIODS)[h['period']], h['since'].isoformat(),
                                  romanise(r['pf'], h['iso']), r['from'].isoformat(), r['to'].isoformat(), r['polls'],
                                  r['compared'], r['mean_n'] or '', lab, round(r['eff'][k], 2),
                                  '' if r['scatter'] is None else round(r['scatter'], 2)])
     rows.append([]); rows.append(['Each poll minus the average of the other pollsters in the same fortnight (since the latest '
-                                  'election), averaged per pollster and party. Not an error: only an election shows who was closer.'])
+                                  'election, over the past 5 years, or over all polls), averaged per pollster and party. Not an error: only an election shows who was closer.'])
     return rows
 
 
@@ -505,7 +517,8 @@ def write_json(path, summary, detail, house=()):
              'parties': [[a, round(v, 1), round(r, 2)] for a, v, r in d['pairs']]}
             for d in sorted(s['ds'], key=lambda d: d['date'], reverse=True)]} for s in summary],
         'house_bin': HOUSE_BIN_DAYS, 'house_scatter_min': HOUSE_SCATTER_MIN,
-        'house': [{'iso': h['iso'], 'area': h['area'], 'since': h['since'].isoformat(), 'polls': h['polls'], 'parties': h['parties'],
+        'house_periods': HOUSE_PERIODS,
+        'house': [{'iso': h['iso'], 'area': h['area'], 'period': h['period'], 'election': h['election'].isoformat(), 'since': h['since'].isoformat(), 'polls': h['polls'], 'parties': h['parties'],
                    'rows': [{'name': romanise(r['pf'], h['iso']), 'from': r['from'].isoformat(), 'to': r['to'].isoformat(),
                              'polls': r['polls'], 'compared': r['compared'], 'n': r['mean_n'],
                              'eff': [None if k not in r['eff'] else round(r['eff'][k], 1) for k in h['keys']],
@@ -551,8 +564,13 @@ def main(argv):
     for n in notes:
         print('  note:', n)
     r, d = tables(summary, detail)
-    house = house_all(apopod, results)
-    print(f'House effects: {len(house)} countries/areas')
+    try:  # house effects are an extra: a problem there must never stop the ratings from being published
+        house = house_all(apopod, results)
+        print(f'House effects: {len(house)} countries/areas')
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        print(f'House effects skipped: {e!r}')
+        house = []
     hrows = house_table(house)
     print(f'{len(summary)} ratings (pollster per country) from {len(detail)} final polls')
     if '--json' in argv:  # web page data only; the Sheet is left alone
