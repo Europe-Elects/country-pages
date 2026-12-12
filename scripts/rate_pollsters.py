@@ -62,6 +62,13 @@ RIVAL_LABELS = [(0.5, 'Much better than rivals'), (0.2, 'Better than rivals'), (
 CONFIDENCE = [(11, 'High'), (6, 'Medium'), (1, 'Low')]  # more than 10 elections / more than 5 / fewer
 BIAS_MIN = 0.5     # house effect: parties over-/understated by at least this much on average (points) ...
 BIAS_ELECTIONS = 2  # ... in this many elections or more, always in the same direction
+# House effects in the current cycle (polls since the latest election in the results tab), against the other
+# pollsters rather than the result: each poll is compared with the other pollsters' polls in the same fortnight.
+HOUSE_BIN_DAYS = 14   # fortnights, counted from election day
+HOUSE_PARTY_MIN = 3.0  # parties shown: average share of at least this much over the period (points) ...
+HOUSE_PARTY_MAX = 8    # ... at most this many, largest first; everything else is "Others"
+HOUSE_SCATTER_MIN = 3  # scatter vs sampling needs at least this many compared polls
+HOUSE_DEFAULT_N = 1000  # sample size assumed for polls that report none (and no median for the country)
 
 
 def rival_label(score):
@@ -84,6 +91,96 @@ def house_effects(ds):
     out = [(lab, mean(x), len(x)) for lab, x in by.items()
            if len(x) >= BIAS_ELECTIONS and (all(e > 0 for e in x) or all(e < 0 for e in x)) and abs(mean(x)) >= BIAS_MIN]
     return sorted(out, key=lambda t: -abs(t[1]))
+
+
+def cycle_house_effects(polls, parties, iso, area, since):
+    """House effects in the current cycle, measured against the other pollsters (not the result).
+
+    Polls with fieldwork ending after `since` (the latest election) and for `area` are binned into fortnights
+    counted from that election. For every poll and party, the difference is the poll's figure minus the average
+    of the OTHER pollsters in the same fortnight (each other pollster's polls are averaged first, so prolific
+    pollsters don't dominate the reference). A pollster's house effect for a party is the mean of those
+    differences. "Others" = 100 minus the parties shown, for polls that report all of them that were polled in
+    that fortnight.
+    Scatter vs sampling: the spread of a pollster's differences around its own house effects, divided by the
+    spread that sampling error alone would produce (from its sample sizes). Around 1 = as noisy as random
+    sampling; well below 1 = steadier than sampling allows (heavy weighting or smoothing); well above 1 = noisier.
+    Week-to-week movement in opinion also adds spread, so values a little above 1 are expected.
+    Returns None if there are fewer than two pollsters to compare."""
+    ps = [p for p in polls if p['a'] == area and p['fe'] > since]
+    if not ps:
+        return None
+    shares = {}
+    for p in ps:
+        for k, v in p['v'].items():
+            shares.setdefault(k, []).append(v)
+    avg = {k: sum(v) / len(ps) for k, v in shares.items()}  # a party a poll doesn't list counts as 0 here
+    # ... or over the last 90 days of polls, so a party founded during the cycle is shown once it is polled at that level
+    end = max(p['fe'] for p in ps)
+    recent = [p for p in ps if (end - p['fe']).days <= 90]
+    now = {k: sum(p['v'].get(k, 0) for p in recent) / len(recent) for k in shares}
+    main = [k for k in sorted(shares, key=lambda k: -max(avg[k], now[k])) if max(avg[k], now[k]) >= HOUSE_PARTY_MIN][:HOUSE_PARTY_MAX]
+    if not main:
+        return None
+    ns = sorted(p['n'] for p in ps if p['n'])
+    n_default = ns[len(ns) // 2] if ns else HOUSE_DEFAULT_N
+    bins = {}
+    for p in ps:
+        bins.setdefault((p['fe'] - since).days // HOUSE_BIN_DAYS, []).append(p)
+    diffs = {}   # pollster -> party -> [(difference, expected sampling variance)]
+    counts = {}  # pollster -> [first fieldwork end, last fieldwork end, polls, polls compared]
+    for b, group in bins.items():
+        active = [k for k in main if sum(k in p['v'] for p in group) * 2 >= len(group)]
+        def vals(p):
+            out = {k: p['v'][k] for k in main if k in p['v']}
+            if all(k in p['v'] for k in active):
+                out['Others'] = 100 - sum(p['v'][k] for k in active)
+            return out
+        per = {}
+        for p in group:
+            per.setdefault(p['pf'], []).append(p)
+        means = {}  # pollster -> party -> (mean value, number of its polls) in this fortnight
+        for pf, lst in per.items():
+            acc = {}
+            for p in lst:
+                for k, v in vals(p).items():
+                    acc.setdefault(k, []).append(v)
+            means[pf] = {k: (sum(v) / len(v), len(v)) for k, v in acc.items()}
+        for p in group:
+            c = counts.setdefault(p['pf'], [p['fe'], p['fe'], 0, 0])
+            c[0], c[1], c[2] = min(c[0], p['fe']), max(c[1], p['fe']), c[2] + 1
+            n = p['n'] or n_default
+            got = False
+            for k, v in vals(p).items():
+                ref = [m[k][0] for pf, m in means.items() if pf != p['pf'] and k in m]
+                if not ref:
+                    continue
+                r = sum(ref) / len(ref)
+                q = min(max(r / 100, 0.001), 0.999)
+                # sampling variance of (this poll − mean of the others), in points²
+                var = q * (1 - q) * 10000 * (1 / n + 1 / (n_default * len(ref)))
+                diffs.setdefault(p['pf'], {}).setdefault(k, []).append((v - r, var))
+                got = True
+            c[3] += got
+    if len(counts) < 2:
+        return None
+    cols = main + ['Others']
+    rows = []
+    for pf, c in counts.items():
+        d = diffs.get(pf, {})
+        eff = {k: sum(x for x, _ in d[k]) / len(d[k]) for k in cols if d.get(k)}
+        scatter = None
+        if c[3] >= HOUSE_SCATTER_MIN:
+            res = [(x - eff[k]) ** 2 for k in main if d.get(k) for x, _ in d[k]]
+            exp = [v for k in main if d.get(k) for _, v in d[k]]
+            if res and sum(exp) > 0:
+                scatter = (sum(res) / sum(exp)) ** 0.5
+        own_n = [p['n'] for p in ps if p['pf'] == pf and p['n']]
+        rows.append({'pf': pf, 'from': c[0], 'to': c[1], 'polls': c[2], 'compared': c[3], 'eff': eff, 'scatter': scatter,
+                     'mean_n': round(sum(own_n) / len(own_n)) if own_n else None})
+    rows.sort(key=lambda r: (-r['polls'], r['pf']))
+    return {'iso': iso, 'area': area, 'since': since, 'polls': len(ps),
+            'parties': [party_label(k, parties, iso) for k in main] + ['Others'], 'keys': cols, 'rows': rows}
 
 
 # ---------------------------------------------------------------- polls
@@ -323,21 +420,59 @@ def rate(apopod, results):
         summary.append({'pf': pf, 'iso': iso, 'k': len(ds), 'err': mean(d['err'] for d in ds), 'vs': score, 'kv': len(vs),
                         'label': rival_label(score), 'conf': confidence(len(ds)), 'bias': house_effects(ds),
                         'best': min(d['err'] for d in ds), 'worst': max(d['err'] for d in ds),
-                        'last': max(d['date'] for d in ds), 'ds': ds})
+                        'last': max(d['date'] for d in ds), 'ds': ds,
+                        # Mean sample size over the rated polls that report one (context only; not used in the scores)
+                        'mean_n': round(mean(ns)) if (ns := [d['n'] for d in ds if d['n']]) else None, 'kn': len(ns)})
     # Ranked by the score against rivals (best first); ratings without rivals last, by error.
     summary.sort(key=lambda s: (s['vs'] is None, -(s['vs'] or 0), s['err']))
     return summary, detail, notes
 
 
+def house_all(apopod, results):
+    """Current-cycle house effects per country (and area): polls since the latest election in the results tab."""
+    latest = {}
+    for (iso, area, eday) in results:
+        if eday <= dt.date.today() and eday > latest.get((iso, area), dt.date.min):
+            latest[(iso, area)] = eday
+    out = []
+    for (iso, area), since in sorted(latest.items()):
+        path = os.path.join(apopod, iso.lower() + '.ropf')
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding='utf-8') as fh:
+            polls, parties = read_polls(fh.read())
+        h = cycle_house_effects(polls, parties, iso, area, since)
+        if h:
+            out.append(h)
+    return out
+
+
+def house_table(house):
+    rows = [['ISO-2', 'Country', 'Area', 'Since election', 'Pollster', 'First poll', 'Last poll', 'Polls', 'Polls compared',
+             'Mean sample size', 'Party', 'House effect (pts, + = above other pollsters)', 'Scatter vs sampling']]
+    for h in house:
+        for r in h['rows']:
+            for k, lab in zip(h['keys'], h['parties']):
+                if k in r['eff']:
+                    rows.append([h['iso'], COUNTRY.get(h['iso'], h['iso']), h['area'], h['since'].isoformat(),
+                                 romanise(r['pf'], h['iso']), r['from'].isoformat(), r['to'].isoformat(), r['polls'],
+                                 r['compared'], r['mean_n'] or '', lab, round(r['eff'][k], 2),
+                                 '' if r['scatter'] is None else round(r['scatter'], 2)])
+    rows.append([]); rows.append(['Each poll minus the average of the other pollsters in the same fortnight (since the latest '
+                                  'election), averaged per pollster and party. Not an error: only an election shows who was closer.'])
+    return rows
+
+
 def tables(summary, detail):
     r = [['Rank', 'Pollster', 'ISO-2', 'Country', 'Vs rivals (pts, + = better)', 'Rating', 'Average error (pts)',
           'Elections rated', 'Confidence', 'House effect (avg poll − result)', 'Best election', 'Worst election',
-          'Latest election rated']]
+          'Latest election rated', 'Mean sample size', 'Polls with sample size']]
     for i, s in enumerate(summary, 1):
         r.append([i, romanise(s['pf'], s['iso']), s['iso'], COUNTRY.get(s['iso'], s['iso']),
                   '' if s['vs'] is None else round(s['vs'], 2), s['label'], round(s['err'], 2), s['k'], s['conf'],
                   ', '.join(f'{lab} {b:+.1f}' for lab, b, n in s['bias']),
-                  round(s['best'], 2), round(s['worst'], 2), s['last'].isoformat()])
+                  round(s['best'], 2), round(s['worst'], 2), s['last'].isoformat(),
+                  s['mean_n'] or '', s['kn']])
     d = [['ISO-2', 'Area', 'Election date', 'Pollster', 'Commissioner', 'Fieldwork end', 'Days before election',
           'Sample size', 'Parties compared', 'Average error (pts)', 'Rivals', 'Rivals\' average error', 'Vs rivals',
           'Poll (result) per party']]
@@ -353,7 +488,7 @@ def tables(summary, detail):
     return r, d
 
 
-def write_json(path, summary, detail):
+def write_json(path, summary, detail, house=()):
     """Data file for the pollster-ratings web page."""
     data = {
         'updated': dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
@@ -361,7 +496,7 @@ def write_json(path, summary, detail):
         'countries': {iso: COUNTRY.get(iso, iso) for iso in sorted({d['iso'] for d in detail})},
         'labels': RIVAL_LABELS, 'confidence': CONFIDENCE, 'bias_min': BIAS_MIN, 'bias_elections': BIAS_ELECTIONS, 'result_min': RESULT_MIN,
         'pollsters': [{'name': romanise(s['pf'], s['iso']), **({'orig': s['pf']} if romanise(s['pf'], s['iso']) != s['pf'] else {}),
-                       'iso': s['iso'], 'err': round(s['err'], 2),
+                       'iso': s['iso'], 'err': round(s['err'], 2), 'mean_n': s['mean_n'],
                        'vs': None if s['vs'] is None else round(s['vs'], 2), 'kv': s['kv'], 'label': s['label'], 'conf': s['conf'],
                        'bias': [[lab, round(b, 1), n] for lab, b, n in s['bias']], 'elections': [
             {'iso': d['iso'], 'area': d['area'], 'date': d['date'].isoformat(), 'fe': d['fe'].isoformat(),
@@ -369,7 +504,16 @@ def write_json(path, summary, detail):
              'rivals': d['rivals'], 'rival_err': None if d['rival_err'] is None else round(d['rival_err'], 2),
              'parties': [[a, round(v, 1), round(r, 2)] for a, v, r in d['pairs']]}
             for d in sorted(s['ds'], key=lambda d: d['date'], reverse=True)]} for s in summary],
+        'house_bin': HOUSE_BIN_DAYS, 'house_scatter_min': HOUSE_SCATTER_MIN,
+        'house': [{'iso': h['iso'], 'area': h['area'], 'since': h['since'].isoformat(), 'polls': h['polls'], 'parties': h['parties'],
+                   'rows': [{'name': romanise(r['pf'], h['iso']), 'from': r['from'].isoformat(), 'to': r['to'].isoformat(),
+                             'polls': r['polls'], 'compared': r['compared'], 'n': r['mean_n'],
+                             'eff': [None if k not in r['eff'] else round(r['eff'][k], 1) for k in h['keys']],
+                             'scatter': None if r['scatter'] is None else round(r['scatter'], 2)} for r in h['rows']]}
+                  for h in house],
     }
+    for h in house:
+        data['countries'].setdefault(h['iso'], COUNTRY.get(h['iso'], h['iso']))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(data, fh, ensure_ascii=False, separators=(',', ':'))
@@ -407,17 +551,20 @@ def main(argv):
     for n in notes:
         print('  note:', n)
     r, d = tables(summary, detail)
+    house = house_all(apopod, results)
+    print(f'House effects: {len(house)} countries/areas')
+    hrows = house_table(house)
     print(f'{len(summary)} ratings (pollster per country) from {len(detail)} final polls')
     if '--json' in argv:  # web page data only; the Sheet is left alone
-        write_json(argv[argv.index('--json') + 1], summary, detail)
+        write_json(argv[argv.index('--json') + 1], summary, detail, house)
     elif local:
         out = argv[argv.index('--out') + 1] if '--out' in argv else '.'
         os.makedirs(out, exist_ok=True)
-        for name, rows in (('ratings', r), ('detail', d)):
+        for name, rows in (('ratings', r), ('detail', d), ('house', hrows)):
             with open(os.path.join(out, name + '.csv'), 'w', newline='', encoding='utf-8') as fh:
                 csv.writer(fh).writerows(rows)
     else:
-        write_sheet(sid, {'Ratings': r, 'Detail': d})
+        write_sheet(sid, {'Ratings': r, 'Detail': d, 'House effects': hrows})
 
 
 if __name__ == '__main__':
