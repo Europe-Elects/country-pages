@@ -160,6 +160,11 @@ select:focus-visible,input:focus-visible,.seg button:focus-visible,.row:focus-vi
   </section>
 
   <div class="bar"><h2>House effects</h2><span class="note" id="hx-note"></span></div>
+  <div class="ctl" role="group" aria-label="House-effect period">
+    <div><span class="grp-l" id="hp-l">Polls compared</span><div class="seg" role="group" aria-labelledby="hp-l" id="f-hp">
+      <button type="button" data-v="election" aria-pressed="true">Since last election</button><button type="button" data-v="5y" aria-pressed="false">Past 5 years</button><button type="button" data-v="all" aria-pressed="false">All polls</button>
+    </div></div>
+  </div>
   <section class="card hx" aria-label="House effects" id="hx"></section>
 
   <section class="card method" aria-label="Method">
@@ -184,9 +189,10 @@ const STEP = { 'Much better than rivals': 's2', 'Better than rivals': 's1', 'Abo
 const CONF_N = { High: 3, Medium: 2, Low: 1 };
 
 let D = null, shown = PAGE, open = new Set();
-const state = { country: '', min: 2, q: '', sort: 'vs' };
+const state = { country: '', min: 2, q: '', sort: 'vs', hp: 'election' };
 try { const u = new URLSearchParams(location.search); if (u.get('country')) state.country = u.get('country').toUpperCase();
-  if (u.get('min')) state.min = Math.max(1, Math.min(3, +u.get('min') || 2)); if (u.get('sort') === 'error') state.sort = 'err'; } catch (e) {}
+  if (u.get('min')) state.min = Math.max(1, Math.min(3, +u.get('min') || 2)); if (u.get('sort') === 'error') state.sort = 'err';
+  if (['election', '5y', 'all'].includes(u.get('house'))) state.hp = u.get('house'); } catch (e) {}
 
 fetch(DATA_URL, { cache: 'no-cache' })
   .then((r) => { if (!r.ok) throw new Error(DATA_URL + ': HTTP ' + r.status + (r.status === 404 ? ' (the data file was not built)' : '')); return r.json(); })
@@ -217,6 +223,8 @@ function init() {
   $('#f-q').addEventListener('input', (e) => { state.q = e.target.value.trim().toLowerCase(); reset(); });
   $('#f-min').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.min = +b.dataset.v; setPressed('#f-min', state.min); reset(); });
   $('#f-sort').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.sort = b.dataset.v; setPressed('#f-sort', state.sort); reset(); });
+  setPressed('#f-hp', state.hp);
+  $('#f-hp').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; state.hp = b.dataset.v; setPressed('#f-hp', state.hp); renderHouse(); });
   $('#more').addEventListener('click', () => { shown += PAGE * 5; render(); });
   const elections = new Set(D.pollsters.flatMap((p) => p.elections.map((e) => p.iso + e.area + e.date)));
   const L = D.labels;
@@ -230,7 +238,7 @@ function init() {
     `<b>Vs rivals</b> compares each poll with the other pollsters' polls in the same election: their average error minus this pollster's error, averaged over its elections. Positive means more accurate than the field. Ratings:<div class="chips">${bands.join('')}</div>`,
     `<b>Confidence</b> grows with the number of elections rated: High with more than ${D.confidence[0][0] - 1}, Medium with ${D.confidence[1][0]}–${D.confidence[0][0] - 1}, Low with ${D.confidence[1][0] - 1} or fewer. A handful of elections can still be luck; ratings will firm up as more elections are added.`,
     `<b>Bias at elections</b> (click a pollster): parties its final polls over- or understated in the same direction in at least ${D.bias_elections} elections, by ${D.bias_min} points or more on average.`,
-    `<b>House effects</b> cover all polls since the country's latest election, not just final ones. Each poll is compared with the other pollsters' polls in the same ${D.house_bin === 14 ? 'fortnight' : (D.house_bin || 14) + ' days'} (each pollster counted once), and the differences are averaged per pollster and party. Positive means it puts the party above other pollsters. "Others" is everything outside the parties shown. A house effect is not necessarily an error: only the next election shows which pollsters were closer.`,
+    `<b>House effects</b> cover all polls in the chosen period (since the country's latest election, the past 5 years, or every poll in the database), not just final ones. Each poll is compared with the other pollsters' polls in the same ${D.house_bin === 14 ? 'fortnight' : (D.house_bin || 14) + ' days'} (each pollster counted once), and the differences are averaged per pollster and party. Positive means it puts the party above other pollsters. "Others" is everything outside the parties shown. A house effect is not necessarily an error: only the next election shows which pollsters were closer.`,
     `<b>Scatter vs sampling</b> compares how much a pollster's figures move around its own house effect with what random sampling alone would produce, given its sample sizes. Around 1 is as expected; well below 1 means steadier than sampling allows (heavy weighting or smoothing); above 1 means noisier. Shown from ${D.house_scatter_min || 3} compared polls.`,
     `Updated ${fmtDate(D.updated.slice(0, 10))}. ${elections.size} elections in ${Object.keys(D.countries).length} countries and territories.`,
   ].map((t) => `<li>${t}</li>`).join('');
@@ -238,17 +246,17 @@ function init() {
 }
 
 function renderHouse() {
-  const H = (D.house || []).filter((h) => h.iso === state.country);
+  const H = (D.house || []).filter((h) => h.iso === state.country && (h.period || 'election') === state.hp);
   const note = $('#hx-note'), box = $('#hx');
   if (!state.country) { note.textContent = 'Each pollster vs the others polling at the same time'; box.innerHTML = '<p>Pick a country above to see its pollsters\' house effects since the latest election.</p>'; post(); return; }
-  if (!H.length) { note.textContent = ''; box.innerHTML = `<p>No house effects for ${esc(cname(state.country))} yet: this needs polls by at least two pollsters since its latest election.</p>`; post(); return; }
+  if (!H.length) { note.textContent = ''; box.innerHTML = `<p>No house effects for ${esc(cname(state.country))} ${state.hp === 'election' ? 'since its latest election' : state.hp === '5y' ? 'in the past 5 years' : ''}: this needs polls by at least two pollsters in the same fortnights.</p>`; post(); return; }
   note.textContent = 'Points above (+) or below (−) the other pollsters in the same fortnight';
   const q = state.q;
   box.innerHTML = H.map((h) => {
     const rows = h.rows.filter((r) => !q || r.name.toLowerCase().includes(q));
     const span = (r) => { const a = fmtDate(r.from), b = fmtDate(r.to); return a === b ? a : a + ' – ' + b; };
     const cell = (v) => v == null ? '<td class="na">—</td>' : `<td class="${Math.abs(v) >= 1 ? 'hi' : Math.abs(v) < 0.3 ? 'lo' : ''}">${sgn(v, f1)}</td>`;
-    return `<p>${esc(cname(h.iso))}${h.area ? ' · ' + esc(AREA[h.area] || h.area) : ''}: ${h.polls.toLocaleString('en-GB')} polls since the election of ${esc(fmtDate(h.since))}.</p>
+    return `<p>${esc(cname(h.iso))}${h.area ? ' · ' + esc(AREA[h.area] || h.area) : ''}: ${h.polls.toLocaleString('en-GB')} polls ${(h.period || 'election') === 'election' ? 'since the election of ' + esc(fmtDate(h.since)) : h.period === '5y' ? 'in the past 5 years (since ' + esc(fmtDate(h.since)) + ')' : 'in the database (since ' + esc(fmtDate(h.since)) + ')'}.</p>
     <table><thead><tr><th scope="col">Pollster</th><th scope="col">Polls</th><th scope="col">Mean n</th>${h.parties.map((a, i) => `<th scope="col" class="p${i === 0 ? ' sep' : ''}">${esc(a)}</th>`).join('')}<th scope="col" class="sep" title="Spread around its own house effect ÷ spread expected from sampling alone">Scatter vs sampling</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td><b>${esc(r.name)}</b><small>${esc(span(r))}</small></td><td>${r.polls}</td><td>${r.n ? fmtN(r.n) : '—'}</td>${r.eff.map((v, i) => i === 0 ? cell(v).replace('<td class="', '<td class="sep ') : cell(v)).join('')}<td class="sep">${r.scatter == null ? '—' : f2(r.scatter)}</td></tr>`).join('')}</tbody></table>`;
   }).join('');
