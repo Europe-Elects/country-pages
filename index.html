@@ -3290,15 +3290,17 @@ async function main() {
     // Several seat rows can belong to one entity (e.g. Forza Italia and The People of Freedom, both IT075954):
     // add their seats up instead of letting the last row overwrite the others. An optional "Entity Version ID"
     // column in the seat sheet ties a row to one version only (e.g. IT075954.v2 for PdL).
-    mainCh.segs.forEach((sg) => {
-      if (!sg.entityId) return;
-      const byVer = sg.versionId ? parties.filter((p) => p.versionId === sg.versionId) : [];
-      const targets = byVer.length ? byVer : parties.filter((p) => p.entityId === sg.entityId);
-      const abbrs = new Set(); targets.forEach((p) => (p.abbrs || []).concat(p.abbr).forEach((a) => abbrs.add(a)));
-      abbrs.forEach((a) => { const prev = S.parties[a]; S.parties[a] = prev ? prev.map((v, i) => (v || 0) + (sg.vals[i] || 0)) : sg.vals.slice(); });
-    });
+    // Seats are linked to parties by ID, never by abbreviation (two parties can share one, e.g. AC).
+    // A row with an Entity Version ID counts for that version only; a row with just the Entity ID for every version.
+    const add = (m, k, vals) => { m[k] = m[k] ? m[k].map((v, i) => (v || 0) + (vals[i] || 0)) : vals.slice(); };
+    S.byId = {}; S.byVer = {};
+    mainCh.segs.forEach((sg) => { if (sg.versionId) add(S.byVer, sg.versionId, sg.vals); else if (sg.entityId) add(S.byId, sg.entityId, sg.vals); });
+    const seatsOf = (p) => {
+      const a = p.entityId && S.byId[p.entityId], b = p.versionId && S.byVer[p.versionId];
+      return a && b ? a.map((v, i) => (v || 0) + (b[i] || 0)) : a || b || null;
+    };
     cfg.seats = S; cfg.chamber = { name: mainCh.name, type: mainCh.type, seats: mainCh.totals[mainCh.totals.length - 1], elected: mainCh.elections[mainCh.elections.length - 1].label };
-    parties.forEach((p) => { const own = [p.abbr, ...(p.abbrs || [])]; p.seats = own.map((a) => S.parties[a]).find(Boolean) || null; p.seatsNow = p.seats ? (p.seats[p.seats.length - 1] || 0) : 0; });
+    parties.forEach((p) => { p.seats = seatsOf(p); p.seatsNow = p.seats ? (p.seats[p.seats.length - 1] || 0) : 0; });
   }
   // Government box from the sheet (falls back to cfg.government if the country has no rows there)
   const gov = buildGovernment(governmentRows, cfg, parties);
