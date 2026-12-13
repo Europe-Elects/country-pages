@@ -111,6 +111,7 @@ button.play{display:inline-flex;align-items:center;gap:8px}
 .tile h3{margin:0;font-size:16px;font-weight:700;line-height:1.25}
 .small h3{font-size:15px;font-weight:600;line-height:1.2;min-height:36px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tile .native .translit{font-style:normal}
+.tile h3 .translit{font-weight:400;font-size:14px;color:var(--muted)}
 .tile .native{margin:-2px 0 0;font-size:14px;font-style:italic;line-height:1.25;color:var(--muted)}
 .small .native{font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tags{display:flex;flex-wrap:wrap;gap:4px;font-size:13px;font-weight:600;line-height:1}
@@ -887,11 +888,13 @@ function buildGovernment(rows, cfg, parties) {
   const byEid = (eid) => eid ? (parties.find((p) => p.entityId === eid && p.latest) || parties.find((p) => p.entityId === eid)) : null;
   const fmtDate = (v) => { const t = boundDate(v); return t > -Infinity ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
   const label = (p) => (p ? (partyTag(p.europartyShort, IS_EU ? p.epGroup : '') || 'Unaffiliated') : '');
+  // Hover text: native name and, where it differs, the English name.
+  const names = (p) => (p ? [p.native, p.english].filter((x, i, a) => x && a.findIndex((y) => norm(y) === norm(x)) === i).join(' · ') : '');
   const kind = (o) => { const t = norm(g(o, 'Type')); return /head of state/.test(t) ? 'hos' : /head of government|prime minister/.test(t) ? 'hog' : /support/.test(t) ? 'sup' : /party|government/.test(t) ? 'gov' : ''; };
   // Person rows: Entity ID = the person's party (or "Independent").
   const person = (o) => { const eid = g(o, 'Entity ID'), p = byEid(eid); const since = fmtDate(g(o, 'Start Date'));
     const indep = !p && /^(independent|non-?partisan|none|-)$/i.test(eid);
-    return { pill: p ? label(p) : indep ? 'Unaffiliated' : '', name: g(o, 'Entity / Person'), tag: p ? `${p.english} (${p.abbr})` : indep ? 'Independent' : '', note: since ? 'since ' + since : '' }; };
+    return { pill: p ? label(p) : indep ? 'Unaffiliated' : '', name: g(o, 'Entity / Person'), tag: p ? p.abbr : indep ? 'Independent' : '', tagTitle: names(p), note: since ? 'since ' + since : '' }; };
   const out = [];
   const hos = current.filter((o) => kind(o) === 'hos'), hog = current.filter((o) => kind(o) === 'hog');
   hos.forEach((o, i) => out.push({ label: i ? '' : (hos.length > 1 ? 'Heads of state' : 'Head of state'), hos: true, ...person(o) }));
@@ -918,11 +921,11 @@ function buildGovernment(rows, cfg, parties) {
     else if (S && total) n = govParties.reduce((a, { p }) => { const v = p && S.parties[p.abbr]; return a + (v ? v[v.length - 1] || 0 : 0); }, 0);
     void n; void total;  // seat counts are not shown in the government box
     if (since > -Infinity) notes.push('since ' + new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-    out.push({ label: 'Government', pills, parties: govParties.map(({ o, p }) => ({ text: p ? `${p.english} (${p.abbr})` : g(o, 'Entity / Person'), color: p ? p.color : NONE })), note: notes.join(' · ') });
+    out.push({ label: 'Government', pills, parties: govParties.map(({ o, p }) => ({ text: p ? p.abbr : g(o, 'Entity / Person'), title: names(p), color: p ? p.color : NONE })), note: notes.join(' · ') });
     // Single-party government: the head of government (if no party is given on that row) is from that party.
-    if (govParties.length === 1 && govParties[0].p) out.filter((r) => r.hog && !r.tag).forEach((r) => { r.pill = label(govParties[0].p); r.tag = `${govParties[0].p.english} (${govParties[0].p.abbr})`; });
+    if (govParties.length === 1 && govParties[0].p) out.filter((r) => r.hog && !r.tag).forEach((r) => { r.pill = label(govParties[0].p); r.tag = govParties[0].p.abbr; r.tagTitle = names(govParties[0].p); });
   }
-  if (supRows.length) out.push({ label: 'Supported by', parties: supRows.map((o) => { const p = byEid(g(o, 'Entity ID')); return p ? `${p.english} (${p.abbr})` : g(o, 'Entity / Person'); }) });
+  if (supRows.length) out.push({ label: 'Supported by', parties: supRows.map((o) => { const p = byEid(g(o, 'Entity ID')); return { text: p ? p.abbr : g(o, 'Entity / Person'), title: names(p), color: p ? p.color : NONE }; }) });
   // Governing parties for the "In government" tags on the party tiles
   out.govIds = new Set(govParties.map(({ p }) => p && p.entityId).filter(Boolean));
   return out;
@@ -930,7 +933,7 @@ function buildGovernment(rows, cfg, parties) {
 function viewHeader(cfg) {
   const rows = (cfg.government || []).map((r) => `<div class="lead-row${r.label ? '' : ' cont'}">${r.label ? `<span class="label">${esc(r.label)}</span>` : ''}<div class="row">
     ${r.pill ? pill(r.pill) : ''}${(r.pills || []).map(pill).join('')}${r.name ? `<span class="name">${esc(r.name)}</span>` : ''}
-    ${r.tag ? `<span class="tagb">${esc(r.tag)}</span>` : ''}${r.sticker ? `<span class="euco" title="Member of the European Council">★ ${esc(r.sticker)}</span>` : ''}${(r.parties || []).map((p) => (typeof p === 'string' ? `<span class="partyb">${esc(p)}</span>` : `<span class="partyb"><span class="dot" style="width:9px;height:9px;margin-right:5px;background:${p.color}"></span>${esc(p.text)}</span>`)).join('')}
+    ${r.tag ? `<span class="tagb"${r.tagTitle ? ` title="${esc(r.tagTitle)}"` : ''}>${esc(r.tag)}</span>` : ''}${r.sticker ? `<span class="euco" title="Member of the European Council">★ ${esc(r.sticker)}</span>` : ''}${(r.parties || []).map((p) => (typeof p === 'string' ? `<span class="partyb">${esc(p)}</span>` : `<span class="partyb"${p.title ? ` title="${esc(p.title)}"` : ''}><span class="dot" style="width:9px;height:9px;margin-right:5px;background:${p.color}"></span>${esc(p.text)}</span>`)).join('')}
     ${r.note ? `<span class="muted" style="font-size:14px">${esc(r.note)}</span>` : ''}</div></div>`).join('');
   return `<header class="head"><h1 class="sr-only">Europe Elects – ${esc(cfg.name)}</h1>
     ${rows ? `<div class="card lead">${rows}</div>` : `<div class="card lead"><div class="lead-row"><span class="label">Government</span><span class="muted">Government data not yet available</span></div></div>`}</header>`;
@@ -3022,7 +3025,7 @@ function viewAlliances(alliances) {
   return bar('Multiparty alliances', '<span class="note">Electoral, parliamentary and governing alliances</span>') + `<div class="grid-a" id="al-grid">${alliances.map((a) => `
     <article class="al" style="${a.soft ? `border-top:5px dashed ${a.color}` : `border-top-color:${a.color}`}" title="${esc(a.native)}${a.soft ? ` · no ${AFF_WORD_L()} of its own; colour ${esc(a.softLabel)}` : ''}">
       <div class="top" style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="abbr" style="font-size:22px">${esc(a.abbr)}</span><span class="yr">${a.since ? 'since ' + a.since : ''}</span></div>
-      <div><h3 style="margin:0;font-size:16px;font-weight:700;line-height:1.25">${esc(a.english)}</h3><span class="muted" style="font-size:14px">${esc(a.native)}</span></div>
+      <div><h3 style="margin:0;font-size:16px;font-weight:700;line-height:1.25">${esc(a.native || a.english)}</h3>${a.native && a.english && normKey(a.native) !== normKey(a.english) ? `<span class="muted" style="font-size:14px;font-style:italic">${esc(a.english)}</span>` : ''}</div>
       <div class="kv"><div><span>${AFF_WORD()}</span><span>${esc(a.europartyLabel)}</span></div>${a.epGroup ? `<div><span>EP group</span><span>${esc(a.epGroup)}</span></div>` : ''}</div>
       ${a.types.length ? `<div class="tags">${a.types.map((t) => `<span class="tag type">${esc(t)}</span>`).join('')}</div>` : ''}
       <div class="members"><span class="mlabel">${a.members.length} member parties</span><div class="chips">${a.members.map((m) => `<span class="chip" title="${esc(m.english)}"><span class="dot" style="width:9px;height:9px;background:${m.color}"></span>${esc(m.abbr)}</span>`).join('')}</div></div>
@@ -3060,7 +3063,11 @@ function tags(p) {
   if (p.status !== 'active') t.push(`<span class="tag warn">${esc(p.status.charAt(0).toUpperCase() + p.status.slice(1))}</span>`);
   return `<div class="tags">${t.join('')}</div>`;
 }
-// Native name under the English one, unless they're the same.
+// Card names: native name in bold (with a transliteration for non-Latin scripts), English name in italics below, unless they're the same.
+const translitOf = (n) => (isLatin(n) || String(n).split(/\s+\/\s+/).some(isLatin) ? '' : ` <span class="translit">(${esc(transliterate(n))})</span>`);
+const cardNames = (p) => (p.native && normKey(p.native) !== normKey(p.english)
+  ? `<h3>${esc(p.native)}${translitOf(p.native)}</h3>${p.english ? `<p class="native">${esc(p.english)}</p>` : ''}`
+  : `<h3>${esc(p.english || p.native)}${p.english ? '' : translitOf(p.native)}</h3>`);
 const nativeLine = (p) => (p.native && normKey(p.native) !== normKey(p.english)
   ? `<p class="native">${esc(p.native)}${isLatin(p.native) || String(p.native).split(/\s+\/\s+/).some(isLatin) ? '' : ` <span class="translit">(${esc(transliterate(p.native))})</span>`}</p>` : '');
 // Top edge of a party tile: solid Europarty colour, or dashed in the colour of a soft affiliation.
@@ -3068,21 +3075,21 @@ const nativeLine = (p) => (p.native && normKey(p.native) !== normKey(p.english)
 const tileEdge = (p) => { if (p.color !== NONE) return `border-top-color:${p.color}`; const so = softOf(p);
   if (!so) return `border-top-color:${p.color}`;
   return so.kind === 'group' ? `border-top:5px dashed ${so.color}` : so.kind === 'interest' ? `border-top:5px dotted ${so.color}` : `border-top:3px dashed ${so.color};padding-top:13px`; };
-const tileTitle = (p) => { const so = p.color === NONE ? softOf(p) : null; return esc(p.native) + (so ? ` · no ${AFF_WORD_L()}; ${so.kind === 'interest' ? '' : 'related to '}${esc(so.label)}` : ''); };
+const tileTitle = (p) => { const so = p.color === NONE ? softOf(p) : null; return esc([p.native, p.english].filter((x, i, a) => x && a.findIndex((y) => normKey(y) === normKey(x)) === i).join(' · ')) + (so ? ` · no ${AFF_WORD_L()}; ${so.kind === 'interest' ? '' : 'related to '}${esc(so.label)}` : ''); };
 const barFill = (p) => { if (p.color !== NONE) return p.color; const so = softOf(p); return so ? stripes(so.color) : p.color; };
 // Secondary affiliations (PACE, CoR, CLRAE, Benelux, Nordic Council, international federation)
 const kv2 = (p) => ((p.affs2 || []).length ? `<div class="kv kv2"><div class="kv2h">Related organisations</div>${p.affs2.map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : '');
 const kv = (rows) => rows.length ? `<div class="kv">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : '';
 function bigTile(p, years) {
   if (!p.seats) { const affs0 = p.affs.length || (p.affs2 || []).length ? p.affs : [['Affiliation', 'None']];
-    return `<article class="tile" style="${tileEdge(p)}" title="${tileTitle(p)}"><div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div><h3>${esc(p.english)}</h3>${nativeLine(p)}${tags(p)}${kv(affs0)}${kv2(p)}</article>`; }
+    return `<article class="tile" style="${tileEdge(p)}" title="${tileTitle(p)}"><div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div>${cardNames(p)}${tags(p)}${kv(affs0)}${kv2(p)}</article>`; }
   const max = Math.max(1, ...p.seats.map((v) => v || 0));
   const yy = years.map((y) => '’' + String(y).slice(2));
   const hist = p.seats.map((v, i) => `${years[i]}: ${v == null ? 'did not contest' : v}`).join(', ');
   const affs = p.affs.length || (p.affs2 || []).length ? p.affs : [['Affiliation', 'None']];
   return `<article class="tile" style="${tileEdge(p)}" title="${tileTitle(p)}">
     <div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div>
-    <h3>${esc(p.english)}</h3>${nativeLine(p)}${tags(p)}${kv(affs)}${kv2(p)}
+    ${cardNames(p)}${tags(p)}${kv(affs)}${kv2(p)}
     <div class="seats"><span class="lbl">SEATS ${years[years.length - 1]}</span><span class="num">${p.seatsNow}</span>
       <div class="mini" role="img" aria-label="Seats ${esc(hist)}">${p.seats.map((v) => `<div><i style="height:${v ? Math.max(3, Math.round(v / max * 34)) : 2}px;background:${v ? barFill(p) : '#E4E2DB'}"></i></div>`).join('')}</div>
       <div class="yrs" aria-hidden="true">${yy.map((y) => `<span>${y}</span>`).join('')}</div></div></article>`;
@@ -3091,7 +3098,7 @@ function smallTile(p, years) {
   const past = p.seats ? p.seats.map((v, i) => ({ v, y: years[i] })).filter((x) => x.v) : [];
   return `<article class="tile small" style="${tileEdge(p)}" title="${tileTitle(p)}">
     <div class="top"><span class="nm">${logoImg(p, 24)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${esc(p.founded)}</span></div>
-    <h3>${esc(p.english)}</h3>${nativeLine(p)}${tags(p)}${kv(p.affs)}${kv2(p)}
+    ${cardNames(p)}${tags(p)}${kv(p.affs)}${kv2(p)}
     ${past.length ? `<span class="note-s">${past.map((x) => `${x.v} seat${x.v > 1 ? 's' : ''} in ${x.y}`).join(', ')}</span>` : ''}</article>`;
 }
 function viewParties(parties, cfg, activeOnly) {
@@ -3108,7 +3115,7 @@ function viewParties(parties, cfg, activeOnly) {
     <span class="muted" style="font-size:14px">${activeOnly ? `${hidden} inactive ${hidden === 1 ? 'party' : 'parties'} hidden` : `Including ${hidden} inactive ${hidden === 1 ? 'party' : 'parties'}`}</span></div>`;
   return bar(hasSeats ? 'In national parliament (inaugural session of current parliament)' : (IS_EUROPE ? 'Parties with European or international affiliations' : 'Parties with international affiliations'), `<span class="note">Top colour = ${AFF_WORD_L()}${hasSeats ? ' · seats over time' : ''}</span>`) + filter +
     `<div class="grid-p">${major.map((p) => bigTile(p, years)).join('')}</div>` +
-    bar(`Other parties · ${minor.length}`, `<span class="note">${hasSeats ? 'No seats in the current parliament' : (IS_EUROPE ? 'No European or international affiliation' : 'No international affiliation')} · hover for the native name</span>`) +
+    bar(`Other parties · ${minor.length}`, `<span class="note">${hasSeats ? 'No seats in the current parliament' : (IS_EUROPE ? 'No European or international affiliation' : 'No international affiliation')}</span>`) +
     `<div class="grid-m">${minor.map((p) => smallTile(p, years)).join('')}</div>`;
 }
 function viewLegend(parties, showAll) {
