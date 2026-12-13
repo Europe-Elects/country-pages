@@ -1107,7 +1107,9 @@ function buildProjection(rows, countryName, parties) {
     const fullName = (g(o, 'Party Name + Group') || party).replace(/\s*\([^)]*\)\s*$/, '');
     // Members: Europarty + projected group. Non-members with a stated interest: the interest arrows (e.g. →EPP–→EPP).
     const tag = match && !match.europartyShort && !match.epGroup && interestTag(match) ? fullTag('', '', match)
-      : fullTag(match && match.europartyShort ? match.europartyShort : (GROUP_TO_EUROPARTY[group] || ''), group, match);
+      // A party without a Europarty keeps none (shown as *–GROUP); the group's Europarty is only a fallback for
+      // projection rows that can't be matched to the party sheet at all.
+      : fullTag(match ? (match.europartyShort || '') : (GROUP_TO_EUROPARTY[group] || ''), group, match);
     return { key: party + '|' + group, party, short: match ? match.abbr : (party.length > 10 ? abbrOf(party) : party), label: fullName, tag, interest: interestTag(match), interestNote: match ? epName(match.interestNote) : '', group, color, dash: groupCount[color] > 1 ? '7 4' : '', values };
   }).filter((sr) => sr.values.some((v) => v != null));
   if (!series.length) return null;
