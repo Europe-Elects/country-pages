@@ -889,7 +889,7 @@ function buildGovernment(rows, cfg, parties) {
   const fmtDate = (v) => { const t = boundDate(v); return t > -Infinity ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
   const label = (p) => (p ? (partyTag(p.europartyShort, IS_EU ? p.epGroup : '') || 'Unaffiliated') : '');
   // Hover text: native name and, where it differs, the English name.
-  const names = (p) => (p ? [p.native, p.english].filter((x, i, a) => x && a.findIndex((y) => norm(y) === norm(x)) === i).join(' · ') : '');
+  const names = bothNames;
   const kind = (o) => { const t = norm(g(o, 'Type')); return /head of state/.test(t) ? 'hos' : /head of government|prime minister/.test(t) ? 'hog' : /support/.test(t) ? 'sup' : /party|government/.test(t) ? 'gov' : ''; };
   // Person rows: Entity ID = the person's party (or "Independent").
   const person = (o) => { const eid = g(o, 'Entity ID'), p = byEid(eid); const since = fmtDate(g(o, 'Start Date'));
@@ -1113,7 +1113,7 @@ function buildProjection(rows, countryName, parties) {
       // A party without a Europarty keeps none (shown as *–GROUP); the group's Europarty is only a fallback for
       // projection rows that can't be matched to the party sheet at all.
       : fullTag(match ? (match.europartyShort || '') : (GROUP_TO_EUROPARTY[group] || ''), group, match);
-    return { key: party + '|' + group, party, short: match ? match.abbr : (party.length > 10 ? abbrOf(party) : party), label: fullName, tag, interest: interestTag(match), interestNote: match ? epName(match.interestNote) : '', group, color, dash: groupCount[color] > 1 ? '7 4' : '', values };
+    return { key: party + '|' + group, party, short: match ? match.abbr : (party.length > 10 ? abbrOf(party) : party), label: bothNames(match) || fullName, tag, interest: interestTag(match), interestNote: match ? epName(match.interestNote) : '', group, color, dash: groupCount[color] > 1 ? '7 4' : '', values };
   }).filter((sr) => sr.values.some((v) => v != null));
   if (!series.length) return null;
   return { months: months.map((m) => m.d), series, hidden: new Set() };
@@ -1212,7 +1212,7 @@ function drawProjStack(host) {
     const bot = months.map((_, i) => `${x(i).toFixed(1)},${y(lower[k][i]).toFixed(1)}`).reverse();
     let fill = sr.color;
     if (sr.dash) { defs += `<pattern id="pjh-${k}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#fff"/><rect width="4" height="7" fill="${sr.color}"/></pattern>`; fill = `url(#pjh-${k})`; }
-    svg += `<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="${fill}" stroke="#fff" stroke-width=".8"><title>${esc(seriesLabel(sr.short, sr.tag))}</title></polygon>`;
+    svg += `<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="${fill}" stroke="#fff" stroke-width=".8"><title>${esc(sr.label || seriesLabel(sr.short, sr.tag))}</title></polygon>`;
   });
   months.forEach((d, i) => { if (d.getMonth() === 0 || i === 0) svg += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" class="ax">${d.toLocaleDateString('en-GB', { month: 'short' })} ’${String(d.getFullYear()).slice(2)}</text>`; });
   const ends = series.map((sr, k) => ({ sr, v: V[k][lastI], mid: y((lower[k][lastI] + upper[k][lastI]) / 2) })).filter((e) => e.v > 0).sort((a, b) => a.mid - b.mid);
@@ -1320,7 +1320,7 @@ function buildChambers(rows, cfg, parties, alliances) {
       const ide0 = ideoOf(ent);
       if (ent && !eu && ide0.color && ide0.color !== NONE) { soft = ide0.color; color = ide0.color; }
       const ring = IS_EU && g1 && g1 !== 'NI' ? (EUROPARTY_COLORS[GROUP_TO_EUROPARTY[g1]] || '') : '';
-      return { ide: ide0, ring, a: toLatin(ent ? ent.abbr : (g(o, 'Abbreviation') || g(o, 'Party (as given)'))), title: ent ? ent.english : g(o, 'Party (as given)'),
+      return { ide: ide0, ring, a: toLatin(ent ? ent.abbr : (g(o, 'Abbreviation') || g(o, 'Party (as given)'))), title: ent ? (bothNames(ent) || ent.english) : g(o, 'Party (as given)'),
         color, soft: !!soft, eu: famKey, tag, entityId: ent ? ent.entityId : '', versionId: g(o, 'Entity Version ID').trim(), vals: keys.map((k) => num(o, k)),
         memberIds: ent && ent.members ? ent.members.map((m) => m.party && m.party.entityId).filter(Boolean) : [] };
     }).filter((sg) => sg.vals.some((v) => v > 0));
@@ -1412,7 +1412,7 @@ function viewParliament(cfg, parties) {
     const S = cfg.seats, byAbbr = Object.fromEntries(parties.map((p) => [p.abbr, p]));
     const order = (S.order || Object.keys(S.parties || {})).filter((a) => (S.parties[a] || []).some((v) => v > 0));
     chambers.push({ name: cfg.chamber.name, type: norm(cfg.chamber.type), elections: S.years.map((y) => ({ key: String(y), label: String(y) })),
-      segs: order.map((a) => ({ a, title: byAbbr[a] ? byAbbr[a].english : a, color: byAbbr[a] ? byAbbr[a].color : NONE, vals: S.parties[a].map((v) => v || 0) })),
+      segs: order.map((a) => ({ a, title: byAbbr[a] ? bothNames(byAbbr[a]) : a, color: byAbbr[a] ? byAbbr[a].color : NONE, vals: S.parties[a].map((v) => v || 0) })),
       totals: S.years.map(() => cfg.chamber.seats) });
   }
   // Bicameral: add a placeholder for the chamber without data
@@ -1613,6 +1613,8 @@ const toLatin = (abbr, roman) => (isLatin(abbr) ? abbr : String(abbr).split('+')
   return lat.length ? lat.join('/') : latinAbbr(part, roman);
 }).join('+'));
 const normKey = (x) => norm(x).replace(/[^\p{L}\p{N}]/gu, '');
+// Hover text everywhere on the page: native name first, then the English name where it differs.
+const bothNames = (o) => (o ? [o.native, o.english].filter((x, i, a) => x && a.findIndex((y) => normKey(y) === normKey(x)) === i).join(' · ') : '');
 // Every name a party goes by: multilingual records like "SP/PS" or "Die Mitte / Le Centre" count per language too.
 const nameVariants = (p) => [p.abbr, ...(p.abbrs || []), p.native, p.english].filter(Boolean)
   .flatMap((n) => [n, ...String(n).split(/\s+\/\s+|\/(?=\S)/)]).map((n) => n.trim()).filter(Boolean);
@@ -1646,7 +1648,7 @@ function buildPolling(data, parties, calendarRows, countryName, alliances) {
     const keys = names(pp);
     let joint = null;  // joint list not in the alliance sheet ("DK+MSZP+P"): its member parties
     let via = '';  // multiparty alliance: the member parties its affiliation comes from (e.g. KO → EPP via PO)
-    let color = NONE, tag = '', abbr = latinAbbr(pp.abbr || pp.key, pp.roman), name = pp.english || pp.native || pp.key;
+    let color = NONE, tag = '', abbr = latinAbbr(pp.abbr || pp.key, pp.roman), name = pp.english || pp.native || pp.key, hover = bothNames(pp) || pp.key;
     // A line linked to an alliance (•I: ALA…) is always that alliance: no name matching against single parties,
     // and its abbreviation comes from the alliance sheet (Abbreviation column), not from the ROPF file.
     const alById = pp.id ? (alliances || []).find((x) => x.entityId === pp.id) : null;
@@ -1659,10 +1661,10 @@ function buildPolling(data, parties, calendarRows, countryName, alliances) {
     if (m) {
       color = m.color;  // polling lines follow the Europarty only (no EP-group fallback)
       // abbreviation strictly from the party database (most recent version)
-      tag = fullTag(m.europartyShort, m.epGroup, m); abbr = m.abbr; name = m.english;
+      tag = fullTag(m.europartyShort, m.epGroup, m); abbr = m.abbr; name = m.english; hover = bothNames(m);
     } else if (al) {
       // Alliances (e.g. CDU/CSU, PD-ASHM) take the colour and group of their Europarty affiliation.
-      color = al.color; abbr = latinAbbr(al.abbr || abbr, pp.roman); name = al.english || name;
+      color = al.color; abbr = latinAbbr(al.abbr || abbr, pp.roman); name = al.english || name; hover = bothNames(al) || name;
       tag = al.europarty === 'None' ? (IS_EU && al.epGroup ? `*–${groupLabel(al.epGroup)}` : '') : (al.europarty.includes('|') ? epName(al.europarty) : partyTag(al.europarty, al.epGroup));
       via = viaMembers(al.europarty === 'None' ? [] : al.europarty.split('|'), (al.members || []).map((x) => x.party));
     } else {
@@ -1715,7 +1717,7 @@ function buildPolling(data, parties, calendarRows, countryName, alliances) {
       const out = ep || gp ? partyTag(ep || '', gp === 'NI' ? 'NI' : gp || '') : '';
       return out || (m && !m.europartyShort && !m.epGroup ? curTag : 'unaffiliated');
     };
-    return { key: pp.key, tagAt, party: m || null, alliance: al || null, joint, via, abbr, name, tag, interest: interestTag(m), interestNote: m ? epName(m.interestNote) : '', color, curve, ide: (!m && al && al.ideoSheet) || ideoOf(m || al || (joint && joint[0]) || null),
+    return { key: pp.key, tagAt, party: m || null, alliance: al || null, joint, via, abbr, name, hover, tag, interest: interestTag(m), interestNote: m ? epName(m.interestNote) : '', color, curve, ide: (!m && al && al.ideoSheet) || ideoOf(m || al || (joint && joint[0]) || null),
       soft: alSoft || (!!(curGrpCol || ori) && !iCol), niAt, colorAt: alSoft ? () => color : (t) => (thinAt(t) ? iCol : dashAt(t) ? softAt(t) : baseAt(t)), thinAt, dashAt: alSoft ? () => true : dashAt };
   }).filter((sr) => sr.curve.length || data.polls.some((p) => p.v[sr.key] != null && new Date(p.d) >= from));
   applyColorMode(series, 'poll');
@@ -1846,12 +1848,12 @@ function viewPolling(cfg, poll) {
     const byKey = Object.fromEntries(POLL.series.map((sr) => [sr.key, sr]));
     const chipHtml = (sr) => {
       const gi = POLL.groups.findIndex((g0) => g0.alliance === sr.key);
-      if (gi < 0) return `<button type="button" class="pchip poll-chip" data-k="${esc(sr.key)}" aria-pressed="${!POLL.hidden.has(sr.key)}" title="${esc(sr.name + interestTitle(sr) + (sr.soft ? (' · no ' + AFF_WORD_L() + ' (EP group or related organisation only)') : ''))}"><span class="dot" style="background:${sr.soft ? stripes(sr.color) : sr.color}"></span>${esc(sr.abbr)}</button>`;
+      if (gi < 0) return `<button type="button" class="pchip poll-chip" data-k="${esc(sr.key)}" aria-pressed="${!POLL.hidden.has(sr.key)}" title="${esc((sr.hover || sr.name) + interestTitle(sr) + (sr.soft ? (' · no ' + AFF_WORD_L() + ' (EP group or related organisation only)') : ''))}"><span class="dot" style="background:${sr.soft ? stripes(sr.color) : sr.color}"></span>${esc(sr.abbr)}</button>`;
       // Alliance vs its member parties: one toggle, never both at once (click the active side to hide all).
       const g0 = POLL.groups[gi], mem = g0.members.map((k) => byKey[k]);
       return `<span class="pseg" role="group" aria-label="${esc(sr.abbr)}: alliance or member parties">`
-        + `<button type="button" class="pchip poll-seg" data-g="${gi}" data-mode="a" aria-pressed="${!POLL.hidden.has(sr.key)}" title="${esc(sr.name)}"><span class="dot" style="background:${sr.color}"></span>${esc(sr.abbr)}</button>`
-        + `<button type="button" class="pchip poll-seg" data-g="${gi}" data-mode="m" aria-pressed="${mem.some((m) => !POLL.hidden.has(m.key))}" title="${esc(mem.map((m) => m.name).join(' · '))}">${mem.map((m) => `<span class="dot" style="background:${m.color}"></span>`).join('')}${esc(mem.map((m) => m.abbr).join(' + '))}</button></span>`;
+        + `<button type="button" class="pchip poll-seg" data-g="${gi}" data-mode="a" aria-pressed="${!POLL.hidden.has(sr.key)}" title="${esc(sr.hover || sr.name)}"><span class="dot" style="background:${sr.color}"></span>${esc(sr.abbr)}</button>`
+        + `<button type="button" class="pchip poll-seg" data-g="${gi}" data-mode="m" aria-pressed="${mem.some((m) => !POLL.hidden.has(m.key))}" title="${esc(mem.map((m) => m.hover || m.name).join(' / '))}">${mem.map((m) => `<span class="dot" style="background:${m.color}"></span>`).join('')}${esc(mem.map((m) => m.abbr).join(' + '))}</button></span>`;
     };
     return (VIEW === 'polling' ? nextHead(cfg) : bar('Polling average', `<span class="bar-r">${modeToggle()}${right}</span>`)) + `<section class="card poll">
       <div class="poll-ctl">
@@ -1973,7 +1975,7 @@ function drawPolling() {
   if (over > 0) ends.forEach((e) => { e.yy -= over; });
   ends.forEach((e) => {
     const nm = small ? e.sr.abbr : seriesLabel(e.sr.abbr, e.sr.tag);
-    svg += endLabel(e.xEnd, y(e.v), m.l + iw + 14, e.yy, e.sr.color, `${esc(nm.length > 28 ? nm.slice(0, 27) + '…' : nm)} <tspan font-weight="400">${Math.round(e.v)}%</tspan>`, e.sr.name); });
+    svg += endLabel(e.xEnd, y(e.v), m.l + iw + 14, e.yy, e.sr.color, `${esc(nm.length > 28 ? nm.slice(0, 27) + '…' : nm)} <tspan font-weight="400">${Math.round(e.v)}%</tspan>`, e.sr.hover || e.sr.name); });
   const summary = ends.map((e) => `${e.sr.abbr} ${Math.round(e.v)}%`).join(', ');
   host.innerHTML = `<canvas id="poll-dots" width="${W * (window.devicePixelRatio || 1)}" height="${H * (window.devicePixelRatio || 1)}" style="position:absolute;left:0;top:0;width:${W}px;height:${H}px"></canvas>
     <svg width="${W}" height="${H}" style="position:relative" role="img" aria-label="Polling average: ${esc(summary)}">${svg}
@@ -2083,7 +2085,7 @@ function drawPollStack(host) {
       const bot = idx.map((i) => `${x(ts[i]).toFixed(1)},${y(lower[k][i] * scale[i]).toFixed(1)}`).reverse();
       let fill = col;
       if (sr.soft) { const id = `hatch-${hatchN++}`; svg = `<defs><pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#fff"/><rect width="4" height="7" fill="${col}"/></pattern></defs>` + svg; fill = `url(#${id})`; }
-      svg += `<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="${fill}" stroke="#fff" stroke-width=".8"><title>${esc(seriesLabel(sr.abbr, sr.tag))}</title></polygon>`;
+      svg += `<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="${fill}" stroke="#fff" stroke-width=".8"><title>${esc(sr.hover || seriesLabel(sr.abbr, sr.tag))}</title></polygon>`;
       a = b + 1;
     }
   });
@@ -2303,7 +2305,7 @@ function buildSeatProjection(poll) {
     const res = votes.length > 1 ? projectSeats(model, votes) : {};
     series.forEach((sr) => vals[sr.key].push(votes.length > 1 && res[sr.key] != null ? res[sr.key] : null));
   });
-  const out = series.map((sr) => ({ key: sr.key, short: sr.abbr, label: sr.name, tag: sr.tag, color: sr.color, soft: sr.soft, values: vals[sr.key] }))
+  const out = series.map((sr) => ({ key: sr.key, short: sr.abbr, label: sr.hover || sr.name, tag: sr.tag, color: sr.color, soft: sr.soft, values: vals[sr.key] }))
     .filter((sr) => sr.values.some((v) => v > 0));
   const reserved = (model.reserved || []).reduce((a, r) => a + r.n, 0);
   return { model, dates, series: out, total: model.seats + reserved, reserved, lastVotes, from: lastElection ? 'last election' : 'last three years' };
@@ -3023,12 +3025,12 @@ window.addEventListener('resize', () => { clearTimeout(seatpResize); seatpResize
 function viewAlliances(alliances) {
   if (!alliances.length) return '';
   return bar('Multiparty alliances', '<span class="note">Electoral, parliamentary and governing alliances</span>') + `<div class="grid-a" id="al-grid">${alliances.map((a) => `
-    <article class="al" style="${a.soft ? `border-top:5px dashed ${a.color}` : `border-top-color:${a.color}`}" title="${esc(a.native)}${a.soft ? ` · no ${AFF_WORD_L()} of its own; colour ${esc(a.softLabel)}` : ''}">
+    <article class="al" style="${a.soft ? `border-top:5px dashed ${a.color}` : `border-top-color:${a.color}`}" title="${esc(bothNames(a))}${a.soft ? ` · no ${AFF_WORD_L()} of its own; colour ${esc(a.softLabel)}` : ''}">
       <div class="top" style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="abbr" style="font-size:22px">${esc(a.abbr)}</span><span class="yr">${a.since ? 'since ' + a.since : ''}</span></div>
       <div><h3 style="margin:0;font-size:16px;font-weight:700;line-height:1.25">${esc(a.native || a.english)}</h3>${a.native && a.english && normKey(a.native) !== normKey(a.english) ? `<span class="muted" style="font-size:14px;font-style:italic">${esc(a.english)}</span>` : ''}</div>
       <div class="kv"><div><span>${AFF_WORD()}</span><span>${esc(a.europartyLabel)}</span></div>${a.epGroup ? `<div><span>EP group</span><span>${esc(a.epGroup)}</span></div>` : ''}</div>
       ${a.types.length ? `<div class="tags">${a.types.map((t) => `<span class="tag type">${esc(t)}</span>`).join('')}</div>` : ''}
-      <div class="members"><span class="mlabel">${a.members.length} member parties</span><div class="chips">${a.members.map((m) => `<span class="chip" title="${esc(m.english)}"><span class="dot" style="width:9px;height:9px;background:${m.color}"></span>${esc(m.abbr)}</span>`).join('')}</div></div>
+      <div class="members"><span class="mlabel">${a.members.length} member parties</span><div class="chips">${a.members.map((m) => `<span class="chip" title="${esc(m.party ? bothNames(m.party) : m.english)}"><span class="dot" style="width:9px;height:9px;background:${m.color}"></span>${esc(m.abbr)}</span>`).join('')}</div></div>
     </article>`).join('')}</div><div id="al-more-wrap" hidden><button type="button" class="toggle" id="al-more" aria-expanded="false" aria-controls="al-grid"></button></div>`;
 }
 // Alliances: show one row of cards, the rest behind "Show all".
@@ -3075,7 +3077,7 @@ const nativeLine = (p) => (p.native && normKey(p.native) !== normKey(p.english)
 const tileEdge = (p) => { if (p.color !== NONE) return `border-top-color:${p.color}`; const so = softOf(p);
   if (!so) return `border-top-color:${p.color}`;
   return so.kind === 'group' ? `border-top:5px dashed ${so.color}` : so.kind === 'interest' ? `border-top:5px dotted ${so.color}` : `border-top:3px dashed ${so.color};padding-top:13px`; };
-const tileTitle = (p) => { const so = p.color === NONE ? softOf(p) : null; return esc([p.native, p.english].filter((x, i, a) => x && a.findIndex((y) => normKey(y) === normKey(x)) === i).join(' · ')) + (so ? ` · no ${AFF_WORD_L()}; ${so.kind === 'interest' ? '' : 'related to '}${esc(so.label)}` : ''); };
+const tileTitle = (p) => { const so = p.color === NONE ? softOf(p) : null; return esc(bothNames(p)) + (so ? ` · no ${AFF_WORD_L()}; ${so.kind === 'interest' ? '' : 'related to '}${esc(so.label)}` : ''); };
 const barFill = (p) => { if (p.color !== NONE) return p.color; const so = softOf(p); return so ? stripes(so.color) : p.color; };
 // Secondary affiliations (PACE, CoR, CLRAE, Benelux, Nordic Council, international federation)
 const kv2 = (p) => ((p.affs2 || []).length ? `<div class="kv kv2"><div class="kv2h">Related organisations</div>${p.affs2.map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : '');
