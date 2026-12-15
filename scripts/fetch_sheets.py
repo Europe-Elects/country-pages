@@ -22,8 +22,12 @@ TABS = [
     ('calendar',   'CALENDAR_SHEET_ID',   '0',         'csv',  None),
     ('projection', 'PROJECTION_SHEET_ID', '0',         'csv',  None),   # country pages
     ('projection', 'PROJECTION_SHEET_ID', '#1',        'json', None),   # home page
+    ('projection-me', 'PROJECTION_SHEET_ID', '1617740320', 'csv', None), # Montenegro's own tab (Montenegro page only)
     ('headline',   'HEADLINE_SHEET_ID',   '#1',        'json', None),   # home page
 ]
+
+# Tabs whose failure doesn't stop the build: the page then simply shows no section for them.
+OPTIONAL = {'projection-me'}
 
 def get(url):
     req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GOOGLE_TOKEN']})
@@ -90,6 +94,8 @@ def main(out):
                 raise RuntimeError('tab is empty')
             write(out, name, fmt, rows)
         except Exception as e:
+            if name in OPTIONAL:
+                print(f'warning: {name}.{fmt} not read ({e}); its section stays empty'); continue
             failed.append(f'{name}.{fmt}: {e}')
     if failed:
         sys.exit('Could not read:\n  ' + '\n  '.join(failed))
