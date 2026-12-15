@@ -1118,6 +1118,38 @@ function buildProjection(rows, countryName, parties) {
   if (!series.length) return null;
   return { months: months.map((m) => m.d), series, hidden: new Set() };
 }
+// EP projection kept in a country's own tab of the projection Sheet instead of the Mastersheet (parties as
+// columns headed "Name (GROUP)", months as rows). Used for countries outside the EU, so their figures stay out
+// of the EU-wide totals. The tab is exported at build time by scripts/fetch_sheets.py (no Sheet link in the page).
+// ids: Entity IDs for the column names, so each party links to its card even where the names differ.
+const PROJECTION_TABS = {
+  ME: { file: 'projection-me.csv', ids: {
+    'Demokratska partija socijalista Crne Gore': 'ME000012', 'Pokret Evropa sad': 'ME000078', 'Nova srpska demokratija': 'ME000039',
+    'Demokratska narodna partija': 'ME000054', 'Građanski pokret Ujedinjena reformska akcija': 'ME000064' } },
+};
+const GROUP_ALIASES = { 'greens/efa': 'G/EFA', 'greens': 'G/EFA', 'efa': 'G/EFA' };
+async function loadProjectionTab(tab, countryName) {
+  let raw;
+  try { const res = await fetch(SHEETS_BASE + tab.file, { cache: 'no-cache' }); if (!res.ok) return []; raw = parseCSV(await res.text()); }
+  catch (e) { return []; }
+  const head = raw[0] || [];
+  const months = [];
+  raw.slice(1).forEach((r) => {
+    const d = parseMonthHeader(r[0]); if (!d) return;
+    const key = MONTHS[d.getMonth()].slice(0, 3) + '-' + String(d.getFullYear()).slice(2);
+    let m = months.find((x) => x.key === key); if (!m) months.push((m = { key, cells: [] }));
+    head.forEach((h, i) => { const v = String(r[i] || '').trim(); if (i && v !== '') m.cells[i] = v; });   // a month listed twice: filled cells win
+  });
+  const used = months.filter((m) => m.cells.some((v) => v != null && v !== ''));   // drop months with no figures at all
+  return head.map((h, i) => ({ h: String(h || '').trim(), i })).filter((x) => x.i > 0 && x.h).map(({ h, i }) => {
+    const mm = h.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+    const party = mm ? mm[1].trim() : h, grpRaw = mm ? mm[2].trim() : '';
+    const o = { [norm('Country')]: countryName, [norm('EU Parliament group')]: GROUP_ALIASES[grpRaw.toLowerCase()] || grpRaw,
+      [norm('Party')]: party, [norm('Party Name + Group')]: h, [norm('Europe Elects Entity ID')]: (tab.ids || {})[party] || '' };
+    used.forEach((m) => { o[norm(m.key)] = m.cells[i] || ''; });
+    return o;
+  });
+}
 let PROJ = null;
 function viewProjection(proj, cfg) {
   PROJ = proj; if (!proj) return '';
@@ -3288,6 +3320,8 @@ async function main() {
         .filter((v) => v && !/active team member|apply now|vacant|^tbd$|^-$|^#/i.test(v))
         .forEach((v) => { const prev = teamMap.get(v); if (prev === undefined || since < prev) teamMap.set(v, since); }); });
   const team = [...teamMap].sort((a, b) => a[1] - b[1]).map(([name, since]) => ({ name, since: since > -Infinity ? new Date(since).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '' }));
+  if (PROJECTION_TABS[ISO] && !projectionRows.some((o) => norm(g(o, 'Country')) === norm(cfg.name) || g(o, 'Country').toUpperCase() === ISO))
+    projectionRows = projectionRows.concat(await loadProjectionTab(PROJECTION_TABS[ISO], cfg.name));
   const projection = buildProjection(projectionRows, cfg.name, current);
   if (!pollData && !NO_POLLING.includes(ISO)) { try { const r = await fetch(`polling/${ISO}.json`, { cache: 'no-cache' }); if (r.ok) pollData = await r.json(); } catch (e) { /* no polling file for this country */ } }
   const alliances = buildAlliances(allianceRows, ISO, parties);
