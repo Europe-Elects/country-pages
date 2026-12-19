@@ -28,7 +28,11 @@ h1.country{margin:0;padding:12px 40px;background:var(--navy);color:#fff;font-siz
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .pill{padding:3px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;color:#fff;text-transform:uppercase}
 .tagb{padding:3px 9px;border-radius:4px;background:var(--tag);color:var(--tagInk);font-size:13px;font-weight:600}
-.partyb{padding:3px 9px;border-radius:999px;background:#fff;border:1px solid #D5D3CC;font-size:14px;font-weight:600}
+.affg{display:inline-flex;max-width:100%;border:1.5px solid var(--c);border-radius:15px;overflow:hidden;background:#fff}
+.affg-l{flex:none;display:flex;align-items:center;padding:3px 10px 3px 12px;background:var(--c);color:var(--ct);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.affg-p{display:flex;flex-wrap:wrap;min-width:0}
+.affg-p span{padding:3px 11px;font-size:14px;font-weight:600}
+.affg-p span+span{box-shadow:-1px 0 0 #D5D3CC}
 .name{font-size:21px;font-weight:700}
 .bar{background:var(--navy);color:#fff;padding:12px 18px;border-radius:4px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin-top:12px}
 .bar h2{margin:0;font-size:17px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
@@ -879,6 +883,16 @@ const logoImg = (p, size) => (p.logo ? `<img class="logo" src="${esc(logoSrc(p.l
 const bar = (title, right) => `<div class="bar"><h2>${esc(title)}</h2>${right || ''}</div>`;
 const pill = (label) => { const c = pillColor(label); return `<span class="pill" style="background:${c[0]};color:${c[1]}">${esc(epName(label))}</span>`; };
 
+// Segmented pill: the affiliation as a coloured label, followed by its parties, e.g. [EPP–EPP | KO | PSL].
+const affGroup = (label, items) => { const c = pillColor(label); return `<span class="affg" style="--c:${c[0]};--ct:${c[1]}"><span class="affg-l">${esc(epName(label))}</span><span class="affg-p">${items.map((x) => `<span${x.title ? ` title="${esc(x.title)}"` : ''}>${esc(x.text)}</span>`).join('')}</span></span>`; };
+// Groups parties by exact Europarty–EP group label: the head of government's group first, unaffiliated last,
+// otherwise in the order of the sheet.
+const groupByAff = (items, first) => {
+  const m = new Map(); items.forEach((x) => { if (!m.has(x.aff)) m.set(x.aff, []); m.get(x.aff).push(x); });
+  const rank = (l) => (l === 'Unaffiliated' ? 2 : l === first ? 0 : 1);
+  return [...m].map(([label, list]) => ({ label, items: list })).sort((a, b) => rank(a.label) - rank(b.label));
+};
+
 // Government box from the government sheet. Returns rows in the same shape as cfg.government, or null.
 function buildGovernment(rows, cfg, parties) {
   const today = Date.now();
@@ -890,6 +904,7 @@ function buildGovernment(rows, cfg, parties) {
   const label = (p) => (p ? (partyTag(p.europartyShort, IS_EU ? p.epGroup : '') || 'Unaffiliated') : '');
   // Hover text: native name and, where it differs, the English name.
   const names = bothNames;
+  const affItem = (o, p) => ({ text: p ? p.abbr : g(o, 'Entity / Person'), title: names(p), aff: p ? label(p) : 'Unaffiliated' });
   const kind = (o) => { const t = norm(g(o, 'Type')); return /head of state/.test(t) ? 'hos' : /head of government|prime minister/.test(t) ? 'hog' : /support/.test(t) ? 'sup' : /party|government/.test(t) ? 'gov' : ''; };
   // Person rows: Entity ID = the person's party (or "Independent").
   const person = (o) => { const eid = g(o, 'Entity ID'), p = byEid(eid); const since = fmtDate(g(o, 'Start Date'));
@@ -908,8 +923,8 @@ function buildGovernment(rows, cfg, parties) {
   const govRows = current.filter((o) => kind(o) === 'gov'), supRows = current.filter((o) => kind(o) === 'sup');
   const govParties = govRows.map((o) => ({ o, p: byEid(g(o, 'Entity ID')) }));
   if (govParties.length) {
-    const pills = [...new Set(govParties.map(({ p }) => (p ? label(p) : 'Unaffiliated')))];
-    const since = Math.max(...govRows.map((o) => boundDate(g(o, 'Start Date'))));
+    const starts = govRows.map((o) => boundDate(g(o, 'Start Date'))).filter((t) => t > -Infinity);
+    const since = Math.max(...starts), changed = since > Math.min(...starts);  // a party joined later than the others
     const notes = [govParties.length === 1 ? 'Single-party government' : `Coalition of ${govParties.length} parties`];
     // Seats, where this page has seat data (cfg.seats): latest election
     const S = cfg.seats, total = cfg.chamber && cfg.chamber.seats;
@@ -920,20 +935,21 @@ function buildGovernment(rows, cfg, parties) {
       main.segs.forEach((sg) => { if (ids.has(sg.entityId) || (sg.memberIds || []).some((x) => ids.has(x))) n += sg.vals[li] || 0; }); }
     else if (S && total) n = govParties.reduce((a, { p }) => { const v = p && S.parties[p.abbr]; return a + (v ? v[v.length - 1] || 0 : 0); }, 0);
     void n; void total;  // seat counts are not shown in the government box
-    if (since > -Infinity) notes.push('since ' + new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-    out.push({ label: 'Government', pills, parties: govParties.map(({ o, p }) => ({ text: p ? p.abbr : g(o, 'Entity / Person'), title: names(p), color: p ? p.color : NONE })), note: notes.join(' · ') });
+    if (since > -Infinity) notes.push((changed ? 'current line-up since ' : 'since ') + new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
+    const hogRow = out.find((r) => r.hog && r.tag);
+    out.push({ label: 'Government', groups: groupByAff(govParties.map(({ o, p }) => affItem(o, p)), hogRow && hogRow.pill), note: notes.join(' · ') });
     // Single-party government: the head of government (if no party is given on that row) is from that party.
     if (govParties.length === 1 && govParties[0].p) out.filter((r) => r.hog && !r.tag).forEach((r) => { r.pill = label(govParties[0].p); r.tag = govParties[0].p.abbr; r.tagTitle = names(govParties[0].p); });
   }
-  if (supRows.length) out.push({ label: 'Supported by', parties: supRows.map((o) => { const p = byEid(g(o, 'Entity ID')); return { text: p ? p.abbr : g(o, 'Entity / Person'), title: names(p), color: p ? p.color : NONE }; }) });
+  if (supRows.length) out.push({ label: 'Supported by', groups: groupByAff(supRows.map((o) => affItem(o, byEid(g(o, 'Entity ID'))))) });
   // Governing parties for the "In government" tags on the party tiles
   out.govIds = new Set(govParties.map(({ p }) => p && p.entityId).filter(Boolean));
   return out;
 }
 function viewHeader(cfg) {
   const rows = (cfg.government || []).map((r) => `<div class="lead-row${r.label ? '' : ' cont'}">${r.label ? `<span class="label">${esc(r.label)}</span>` : ''}<div class="row">
-    ${r.pill ? pill(r.pill) : ''}${(r.pills || []).map(pill).join('')}${r.name ? `<span class="name">${esc(r.name)}</span>` : ''}
-    ${r.tag ? `<span class="tagb"${r.tagTitle ? ` title="${esc(r.tagTitle)}"` : ''}>${esc(r.tag)}</span>` : ''}${r.sticker ? `<span class="euco" title="Member of the European Council">★ ${esc(r.sticker)}</span>` : ''}${(r.parties || []).map((p) => (typeof p === 'string' ? `<span class="partyb">${esc(p)}</span>` : `<span class="partyb"${p.title ? ` title="${esc(p.title)}"` : ''}><span class="dot" style="width:9px;height:9px;margin-right:5px;background:${p.color}"></span>${esc(p.text)}</span>`)).join('')}
+    ${r.name ? `<span class="name">${esc(r.name)}</span>` : ''}${(r.groups || []).map((x) => affGroup(x.label, x.items)).join('')}
+    ${r.pill && r.tag && r.tag !== 'Independent' ? affGroup(r.pill, [{ text: r.tag, title: r.tagTitle }]) : r.pill && r.parties ? affGroup(r.pill, r.parties.map((x) => ({ text: x }))) : r.tag ? `<span class="tagb"${r.tagTitle ? ` title="${esc(r.tagTitle)}"` : ''}>${esc(r.tag)}</span>` : ''}${r.sticker ? `<span class="euco" title="Member of the European Council">★ ${esc(r.sticker)}</span>` : ''}
     ${r.note ? `<span class="muted" style="font-size:14px">${esc(r.note)}</span>` : ''}</div></div>`).join('');
   return `<header class="head"><h1 class="sr-only">Europe Elects – ${esc(cfg.name)}</h1>
     ${rows ? `<div class="card lead">${rows}</div>` : `<div class="card lead"><div class="lead-row"><span class="label">Government</span><span class="muted">Government data not yet available</span></div></div>`}</header>`;
