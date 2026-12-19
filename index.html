@@ -1427,11 +1427,18 @@ function applyColorMode(list, kind) {
     list.sort((a, b) => ideoRank(a.ide && a.ide.name) - ideoRank(b.ide && b.ide.name) || last(b) - last(a) || a._ord - b._ord);
   }
 }
-// Seat / stack order in Ideology mode, left to right (Diverse in the centre). Ideologies not listed here go to the end.
+// Seat / stack order in Ideology mode, left to right (Diverse in the centre). Parties with no ideology, or one not
+// listed here, count as Diverse: right of Centrism, left of Centre-right.
 const IDEOLOGY_ORDER = ['Far-left', 'Left-wing', 'Animal rights', 'Green politics', 'Pirate politics', 'Centre-left', 'Regionalism', 'Eurofederalism', 'Diverse left',
   'Liberalism', 'Centrism', 'Diverse', 'Agrarianism', 'Libertarianism', 'Diverse right', 'Centre-right', 'Christian fundamentalism', 'National conservatism', 'Monarchism',
   'Right-wing', 'Far-right', 'Islamism'];
-const ideoRank = (name) => { const k = norm(name).replace(/-/g, ' '); const i = IDEOLOGY_ORDER.findIndex((x) => norm(x).replace(/-/g, ' ') === k); return i < 0 ? IDEOLOGY_ORDER.length : i; };
+const ideoRank = (name) => {
+  const k = norm(name).replace(/-/g, ' ');
+  const find = (n) => IDEOLOGY_ORDER.findIndex((x) => norm(x).replace(/-/g, ' ') === n);
+  let i = find(k);
+  if (i < 0 && /^regional/.test(k)) i = find('regionalism');
+  return i < 0 ? find('diverse') : i;
+};
 const modeToggle = () => `<span class="cmode" role="group" aria-label="Colour parties by"><span class="cm-l">Colour by</span><button type="button" data-m="aff" aria-pressed="${COLOR_MODE === 'aff'}">Affiliation</button><button type="button" data-m="ideo" aria-pressed="${COLOR_MODE === 'ideo'}">Ideology</button></span>`;
 const modeNote = () => (COLOR_MODE === 'ideo' ? `<p class="note-s" style="margin:0">Colours show each party's main ideology (first entry in our party database); alliances take the most common ideology of their members; in the polling average, an alliance marked Diverse left or Diverse right in our alliance database shows that instead. See the ideology legend below.</p>` : '');
 // Seat stripes: the colour against a pale tint of itself (softer than white stripes).
