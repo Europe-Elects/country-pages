@@ -529,7 +529,7 @@ const IDEOLOGIES = [
   "Monarchist and royalist parties are political movements whose primary political concern is the preservation or restoration of monarchy as a source of national unity, historical continuity, and political legitimacy. They tend to advocate traditional values, patriotism, institutional continuity, and stronger national identity, often viewing constitutional or symbolic monarchy as a stabilizing force above partisan politics. They distinguish themselves from mainstream conservative and centre-right parties by placing the monarchy or dynastic legitimacy at the centre of their political identity and constitutional vision, while distinguishing themselves from far-right parties by typically emphasizing historical continuity and constitutional order over ethnonationalism."
  ],
  [
-  "National-conservatism",
+  "National conservatism",
   "#0000FF",
   "National-conservative parties are political movements whose primary political concern is the protection of national sovereignty, cultural continuity, social order, and traditional values within the framework of representative democracy. They tend to advocate stronger borders, law and order, national identity, social conservatism, market-oriented or mixed economies, and skepticism toward supranational governance, often emphasizing patriotism, gradual change, and institutional stability, while many national-conservative parties combine this with Atlanticism, support for NATO, and strong transatlantic partnerships. They distinguish themselves from centre-right and liberal parties by placing greater emphasis on national identity, cultural conservatism, sovereignty, and skepticism toward immigration or supranational institutions, while distinguishing themselves from far-right parties by generally accepting pluralist liberal democracy, multiparty parliamentarism, constitutional constraints, and transatlantic cooperation rather than embracing anti-system politics, ethnonationalism, or hostility toward Western alliances."
  ],
@@ -628,6 +628,8 @@ function colourAt(history, t, fallback) {
 }
 
 function buildParties(rows, iso, cfg) {
+  // One spelling everywhere: a sheet value is shown as the legend writes it ("National-conservatism" -> "National conservatism").
+  const ideoCanon = (x) => { const k = norm(x).replace(/-/g, ' '); const r = IDEOLOGIES.find((d) => norm(d[0]).replace(/-/g, ' ') === k); return r ? r[0] : x; };
   const ideoColor = (i) => { const r = IDEOLOGIES.find((x) => norm(x[0]).replace(/-/g, ' ') === norm(i).replace(/-/g, ' ')); return r ? r[1] : (/^regional/i.test(i) ? '#008080' : NONE); };
   let list = rows.filter((o) => g(o, 'ISO-2').toUpperCase() === iso).map((o) => {
     const europarty = g(o, 'Europarty Affiliation'), europartyEnd = g(o, 'Europarty End');
@@ -659,7 +661,7 @@ function buildParties(rows, iso, cfg) {
       versionId: g(o, 'Entity Version ID'), entityId: g(o, 'Europe Elects Entity ID'), version: +g(o, 'Europe Elects Entity Version') || 1,
       aff: { ep: europarty, epS: g(o, 'Europarty Start'), epE: europartyEnd, grp: epGroup, grpS: g(o, 'EP Group Start'), grpE: g(o, 'EP Group End') }, wikidata: (g(o, 'Wikidata ID', 'Wikidata', 'QID').match(/Q\d+/) || [''])[0],
       abbr: g(o, 'Abbreviation') || g(o, 'Name (English)'), logoSpec: g(o, 'Logo', 'Logo URL', 'Logo Override'), country: g(o, 'Country'),
-      ideologies: ideology.split(/[,;]/).map((x) => x.trim()).filter(Boolean).map((x) => (/^libertarian$/i.test(x) ? 'Libertarianism' : x)).map((x) => ({ name: x, color: ideoColor(x) })),
+      ideologies: ideology.split(/[,;]/).map((x) => x.trim()).filter(Boolean).map((x) => (/^libertarian$/i.test(x) ? 'Libertarianism' : x)).map(ideoCanon).map((x) => ({ name: x, color: ideoColor(x) })),
       epInterest, euInterest, interestNote, orientation: g(o, 'Orientation'), pace: g(o, 'PACE Group'), paceEnd: g(o, 'PACE End'),
       european: !!currentEuroparty || (IS_EU && !isNone(epGroup)) || affs2.some(([, v]) => !/\(until /.test(v)), affs2, europartyShort: currentEuroparty, epGroup: isNone(epGroup) ? '' : epGroup,
       eu: g(o, 'EU Integration Position'), founded: year(g(o, 'Political Activity Started')),
