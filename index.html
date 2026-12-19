@@ -474,6 +474,11 @@ const IDEOLOGIES = [
   "Christian fundamentalist parties are political movements whose primary political concern is the preservation of religiously informed public ethics and socially conservative understandings of family and community. They tend to advocate policies rooted in Christian or religious values, often viewing the Christian Bible as a foundational guide for policymaking, alongside support for traditional family structures, cultural continuity, and a cautious approach to rapid social change, frequently opposing the liberalization of issues such as abortion, euthanasia, or changes to marriage and gender norms. They distinguish themselves from national-conservative parties by placing greater emphasis on religious doctrine and biblical morality rather than national identity, sovereignty, or cultural nationalism, while distinguishing themselves from broader centre-right parties by giving moral and religious values precedence over economic liberalism, pragmatic governance, or broad ideological coalitions. They further distinguish themselves from centre-left parties by promoting a vision of social justice rooted more in charity, community responsibility, and faith-based solidarity than in redistribution, labour politics, or class-based bargaining."
  ],
  [
+  "Diverse",
+  "#8A9099",
+  "Used for parties that do not fall clearly into our definitional framework."
+ ],
+ [
   "Diverse left",
   "#C77B7B",
   "Used for multiparty alliances whose member parties are all on the left (centre-left to far-left) but differ in their exact ideology, e.g. a joint list of social democrats and communists."
@@ -537,6 +542,11 @@ const IDEOLOGIES = [
   "Pirate politics",
   "#9c36b8",
   "Pirate parties are political movements whose primary political concern is the protection of digital rights, civil liberties, transparency, and participatory democracy in the information age. They tend to advocate internet freedom, data privacy, government transparency, open-source technologies, copyright reform, democratic innovation, and strong protections against state or corporate surveillance, often pairing these positions with socially liberal and pro-democratic values. They distinguish themselves from liberal and centrist parties by placing digital rights, democratic participation, and transparency at the centre of policymaking rather than treating them as secondary issues, while distinguishing themselves from broader progressive or left-wing parties by focusing less on traditional economic redistribution and more on civil liberties, decentralization, technological openness, and democratic reform."
+ ],
+ [
+  "Regionalism",
+  "#008080",
+  "Regionalist parties are political movements whose primary political concern is the representation of a region, a historic nation without its own state, or a national minority within a larger state. They tend to advocate autonomy, decentralization, self-government or, in some cases, independence, together with the protection of a regional language, culture and identity and a fairer share of public resources for their territory. They can range from left to right on economic and social questions, and they often support governments of either side in exchange for regional or minority guarantees, with the interests of their territory or community typically taking precedence over broader ideological positioning."
  ],
  [
   "Right-wing",
@@ -629,7 +639,7 @@ function colourAt(history, t, fallback) {
 
 function buildParties(rows, iso, cfg) {
   // One spelling everywhere: a sheet value is shown as the legend writes it ("National-conservatism" -> "National conservatism").
-  const ideoCanon = (x) => { const k = norm(x).replace(/-/g, ' '); const r = IDEOLOGIES.find((d) => norm(d[0]).replace(/-/g, ' ') === k); return r ? r[0] : x; };
+  const ideoCanon = (x) => { const k = norm(x).replace(/-/g, ' '); const r = IDEOLOGIES.find((d) => norm(d[0]).replace(/-/g, ' ') === k); return r ? r[0] : (/^regional/i.test(x) ? 'Regionalism' : x); };
   const ideoColor = (i) => { const r = IDEOLOGIES.find((x) => norm(x[0]).replace(/-/g, ' ') === norm(i).replace(/-/g, ' ')); return r ? r[1] : (/^regional/i.test(i) ? '#008080' : NONE); };
   let list = rows.filter((o) => g(o, 'ISO-2').toUpperCase() === iso).map((o) => {
     const europarty = g(o, 'Europarty Affiliation'), europartyEnd = g(o, 'Europarty End');
