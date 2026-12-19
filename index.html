@@ -421,6 +421,12 @@ const NONE = '#8A9099';
 // Europe Elects palette (adapted from the Political Party Database Codebook, Poguntke et al., 2025).
 // Display name for Europarties: Patriots.eu is always shown as PfE.
 const epName = (x) => String(x || '').replace(/Patriots\.eu/g, 'PfE');
+// International party federations are spelled out on the cards: their abbreviations clash with party names
+// (SI = Socialist International, but also Sinistra Italiana).
+const INTL_NAMES = { SI: 'Socialist International', LI: 'Liberal International', IDU: 'International Democracy Union', PA: 'Progressive Alliance',
+  CDI: 'Centrist Democrat International', IDC: 'Centrist Democrat International', CDI_IDC: 'Centrist Democrat International', GG: 'Global Greens',
+  PPI: 'Pirate Parties International' };
+const intlName = (x) => String(x || '').split(/\s*([|;,\/])\s*/).map((t) => (/^[|;,\/]$/.test(t) ? (t === '/' ? ' / ' : ', ') : (INTL_NAMES[t.toUpperCase().replace(/[-\s]/g, '_')] || INTL_NAMES[t.toUpperCase()] || t))).join('');
 const EUROPARTY_COLORS = { 'PES': '#FF0000', 'EPP': '#3399FF', 'EDP': '#fa8c00', 'ECPP': '#a16585', 'ELA': '#fb1d79',
   'Volt': '#502379', 'ECL': '#7c0000', 'ESN': '#70463A', 'EGP': '#009900', 'PEL': '#990000', 'ALDE': '#FFD700',
   'ECR': '#0000FF', 'PPEU': '#9c36b8', 'EFA': '#008080', 'Patriots.eu': '#000000', 'Animal Politics EU': '#009076' };
@@ -640,7 +646,7 @@ function buildParties(rows, iso, cfg) {
     sec('CLRAE', g(o, 'CLaRA Membership'), g(o, 'CLaRA End'));
     sec('Benelux', g(o, 'Benelux Affiliation'), g(o, 'Benelux End'));
     sec('Nordic Council', g(o, 'Nordic Council Group'), g(o, 'Nordic Council End'));
-    sec('International', intl, intlEnd);
+    sec('International', isNone(intl) ? intl : intlName(intl), intlEnd);
     const currentEuroparty = !isNone(europarty) && !europartyEnd ? europarty.split(/[|;,]/)[0].trim() : '';
     const ideology = g(o, 'Ideological Orientation');
     // "EP Interest to Join" / "Europarty Interest to Join", e.g. "EPP (2026)"; "*", "No" and empty mean none.
