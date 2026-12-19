@@ -3156,14 +3156,14 @@ const kv2 = (p) => ((p.affs2 || []).length ? `<div class="kv kv2"><div class="kv
 const kv = (rows) => rows.length ? `<div class="kv">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : '';
 function bigTile(p, years) {
   if (!p.seats) { const affs0 = p.affs.length || (p.affs2 || []).length ? p.affs : [['Affiliation', 'None']];
-    return `<article class="tile" data-s="${esc(partyKey(p))}" style="${tileEdge(p)}" title="${tileTitle(p)}"><div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div>${cardNames(p)}${tags(p)}${kv(affs0)}${kv2(p)}</article>`; }
+    return `<article class="tile" data-s="${esc(partyKey(p))}" style="${tileEdge(p)}" title="${tileTitle(p)}"><div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div>${cardNames(p)}${tags(p)}${kv(affs0)}${kv2(p)}${p.upperLabel ? `<span class="note-s">${esc(p.upperLabel)}</span>` : ''}</article>`; }
   const max = Math.max(1, ...p.seats.map((v) => v || 0));
   const yy = years.map((y) => '’' + String(y).slice(2));
   const hist = p.seats.map((v, i) => `${years[i]}: ${v == null ? 'did not contest' : v}`).join(', ');
   const affs = p.affs.length || (p.affs2 || []).length ? p.affs : [['Affiliation', 'None']];
   return `<article class="tile" data-s="${esc(partyKey(p))}" style="${tileEdge(p)}" title="${tileTitle(p)}">
     <div class="top"><span class="nm">${logoImg(p, 32)}<span class="abbr">${esc(p.abbr)}</span></span><span class="yr">${p.founded ? 'est. ' + p.founded : ''}</span></div>
-    ${cardNames(p)}${tags(p)}${kv(affs)}${kv2(p)}
+    ${cardNames(p)}${tags(p)}${kv(affs)}${kv2(p)}${p.upperLabel ? `<span class="note-s">${esc(p.upperLabel)}</span>` : ''}
     <div class="seats"><span class="lbl">SEATS ${years[years.length - 1]}</span><span class="num">${p.seatsNow}</span>
       <div class="mini" role="img" aria-label="Seats ${esc(hist)}">${p.seats.map((v) => `<div><i style="height:${v ? Math.max(3, Math.round(v / max * 34)) : 2}px;background:${v ? barFill(p) : '#E4E2DB'}"></i></div>`).join('')}</div>
       <div class="yrs" aria-hidden="true">${yy.map((y) => `<span>${y}</span>`).join('')}</div></div></article>`;
@@ -3182,8 +3182,8 @@ function viewParties(parties, cfg, activeOnly) {
   const vis = parties.filter(shown);
   const hidden = parties.filter((p) => p.status === 'inactive').length;
   const hasSeats = !!(cfg.seats && cfg.seats.parties);
-  const isMajor = (p) => (hasSeats ? p.seatsNow > 0 : p.european);
-  const major = vis.filter(isMajor).sort((a, b) => b.seatsNow - a.seatsNow || b.affs.length - a.affs.length || a.english.localeCompare(b.english));
+  const isMajor = (p) => (hasSeats ? p.seatsNow > 0 || p.upperNow > 0 : p.european);
+  const major = vis.filter(isMajor).sort((a, b) => b.seatsNow - a.seatsNow || (b.upperNow || 0) - (a.upperNow || 0) || b.affs.length - a.affs.length || a.english.localeCompare(b.english));
   const minor = vis.filter((p) => !isMajor(p)).sort((a, b) => (b.seats ? 1 : 0) - (a.seats ? 1 : 0) || a.english.localeCompare(b.english));
   const filter = !hidden ? '' : `<div class="card filter"><label for="active-only"><input id="active-only" type="checkbox" ${activeOnly ? 'checked' : ''}> Active parties only</label>
     <span class="muted" style="font-size:14px">${activeOnly ? `${hidden} inactive ${hidden === 1 ? 'party' : 'parties'} hidden` : `Including ${hidden} inactive ${hidden === 1 ? 'party' : 'parties'}`}</span></div>`;
@@ -3384,6 +3384,16 @@ async function main() {
     };
     cfg.seats = S; cfg.chamber = { name: mainCh.name, type: mainCh.type, seats: mainCh.totals[mainCh.totals.length - 1], elected: mainCh.elections[mainCh.elections.length - 1].label };
     parties.forEach((p) => { p.seats = seatsOf(p); p.seatsNow = p.seats ? (p.seats[p.seats.length - 1] || 0) : 0; });
+  }
+  // Upper house (Senate etc.): its current seats count too, so a party with senators only is not listed under "no seats".
+  const upCh = (cfg.chambers || []).find((c) => c.type === 'upper house' && !c.missing && c.segs && c.segs.length);
+  if (upCh) {
+    const li = upCh.elections.length - 1, U = {};
+    upCh.segs.forEach((sg) => { const k = sg.versionId || sg.entityId; if (k) U[k] = (U[k] || 0) + (sg.vals[li] || 0); });
+    const label = upCh.name || 'Upper house';
+    parties.forEach((p) => { const n = (U[p.versionId] || 0) + (p.versionId !== p.entityId ? (U[p.entityId] || 0) : 0);
+      p.upperNow = n; p.upperLabel = n ? `${label}: ${n} seat${n === 1 ? '' : 's'}` : ''; });
+    if (!cfg.seats) cfg.seats = { years: [], parties: {} };
   }
   // Government box from the sheet (falls back to cfg.government if the country has no rows there)
   const gov = buildGovernment(governmentRows, cfg, parties);
