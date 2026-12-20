@@ -961,8 +961,7 @@ function buildGovernment(rows, cfg, parties) {
       main.segs.forEach((sg) => { if (ids.has(sg.entityId) || (sg.memberIds || []).some((x) => ids.has(x))) n += sg.vals[li] || 0; }); }
     else if (S && total) n = govParties.reduce((a, { p }) => { const v = p && S.parties[p.abbr]; return a + (v ? v[v.length - 1] || 0 : 0); }, 0);
     void n; void total;  // seat counts are not shown in the government box
-    if (since > -Infinity) { const d = new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      notes.push(govParties.length === 1 ? `in government since ${d}` : sameStart ? `coalition formed ${d}` : `in this composition since ${d}`); }
+    void since; void sameStart;  // no date on the Government row; each party's start date is on its chip (hover)
     void pills;
     out.push({ label: 'Government', chips: govParties.map(({ o, p }) => chip(p, g(o, 'Entity / Person'), fmtDate(g(o, 'Start Date')))), note: notes.join(' · ') });
     // Single-party government: the head of government (if no party is given on that row) is from that party.
