@@ -22,7 +22,7 @@ h1.country{margin:0;padding:12px 40px;background:var(--navy);color:#fff;font-siz
 .lead{align-self:stretch;border-top:4px solid var(--blue);border-radius:8px;padding:4px 22px}
 .lead-row{padding:14px 0;border-bottom:1px solid var(--line2);display:flex;flex-direction:column;gap:6px}
 .lead-row:last-child{border-bottom:0}
-.euco{padding:3px 10px;border-radius:999px;background:#003399;color:#FFCC00;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.euco{text-decoration:none;display:inline-block;padding:3px 10px;border-radius:999px;background:#003399;color:#FFCC00;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}.euco:hover{background:#00267A;color:#FFCC00}
 .lead-row.cont{padding-top:0;margin-top:-6px}
 .label{font-size:13px;font-weight:700;letter-spacing:.06em;color:var(--blue);text-transform:uppercase}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -340,7 +340,7 @@ const whenLabel = (c, label) => (c.type === 'upper house' && INDIRECT_UPPER_HOUS
 // Country names used in other sheets that differ from the party database.
 const COUNTRY_ALIASES = { 'czech republic': 'czechia', 'russia': 'russian federation', 'turkiye': 'turkey', 'türkiye': 'turkey', 'macedonia': 'north macedonia', 'moldova, republic of': 'moldova' };
 const sameCountry = (a, b) => { const f = (x) => { const n = norm(x); return COUNTRY_ALIASES[n] || n; }; return !!a && !!b && f(a) === f(b); };
-const EP_PROJECTION_URL = 'https://europeelects.eu/ep2029';
+const EP_PROJECTION_URL = 'https://europeelects.eu/ep2029'; const EUCO_URL = 'https://europeelects.eu/europeancouncil/';
 
 // Team members responsible for each country (shown at the bottom of the page).
 // Team credits (hard-coded copy of the assignment sheet: area, name(s), start date). Update by replacing this list.
@@ -976,7 +976,7 @@ function buildGovernment(rows, cfg, parties) {
 function viewHeader(cfg) {
   const rows = (cfg.government || []).map((r) => `<div class="lead-row${r.label ? '' : ' cont'}">${r.label ? `<span class="label">${esc(r.label)}</span>` : ''}<div class="row">
     ${r.pill ? pill(r.pill) : ''}${(r.pills || []).map(pill).join('')}${r.name ? `<span class="name">${esc(r.name)}</span>` : ''}
-    ${r.tag ? `<span class="tagb"${r.tagTitle ? ` title="${esc(r.tagTitle)}"` : ''}>${esc(r.tag)}</span>` : ''}${r.sticker ? `<span class="euco" title="Member of the European Council">★ ${esc(r.sticker)}</span>` : ''}${(r.parties || []).map((p) => (typeof p === 'string' ? `<span class="partyb">${esc(p)}</span>` : `<span class="partyb"${p.title ? ` title="${esc(p.title)}"` : ''}><span class="dot" style="width:9px;height:9px;margin-right:5px;background:${p.color}"></span>${esc(p.text)}</span>`)).join('')}
+    ${r.tag ? `<span class="tagb"${r.tagTitle ? ` title="${esc(r.tagTitle)}"` : ''}>${esc(r.tag)}</span>` : ''}${r.sticker ? `<a class="euco" href="${EUCO_URL}" target="_blank" rel="noopener" title="Member of the European Council – open the European Council tracker">★ ${esc(r.sticker)}</a>` : ''}${(r.parties || []).map((p) => (typeof p === 'string' ? `<span class="partyb">${esc(p)}</span>` : `<span class="partyb"${p.title ? ` title="${esc(p.title)}"` : ''}><span class="dot" style="width:9px;height:9px;margin-right:5px;background:${p.color}"></span>${esc(p.text)}</span>`)).join('')}
     ${(r.chips || []).join('')}
     ${r.note ? `<span class="muted" style="font-size:14px">${esc(r.note)}</span>` : ''}</div></div>`).join('')
     + ((cfg.government || {}).key ? `<div class="gkey"><span class="gdot" style="background:#3399FF;box-shadow:0 0 0 1.5px #fff,0 0 0 3.5px #0000FF"></span>Dot = European party, ring = EP group; label = European party–EP group (* = none)</div>` : '');
