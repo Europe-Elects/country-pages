@@ -3124,11 +3124,17 @@ const searchBox = (id, placeholder, value) => `<div class="card search" role="se
 // Every word typed must appear somewhere in the card's key ("hdz ep" finds HDZ with EPP).
 const matches = (key, q) => fold(q).split(/\s+/).filter(Boolean).every((w) => key.includes(w));
 
-function viewAlliances(alliances) {
-  if (!alliances.length) return '';
-  return bar('Multiparty alliances', '<span class="note">Electoral, parliamentary and governing alliances</span>') + (alliances.length > 3 ? searchBox('al-q', 'Search alliances or member parties', state.qAl) : '') + `<div class="grid-a" id="al-grid">${alliances.map((a) => `
+let ALL_ALLIANCES = [];
+function viewAlliances(all, activeOnly) {
+  if (!all.length) return '';
+  // Inactive alliances appear only when "Active alliances only" is unticked, as with parties.
+  const hidden = all.filter((a) => a.inactive).length;
+  const alliances = activeOnly ? all.filter((a) => !a.inactive) : all;
+  const filter = !hidden ? '' : `<div class="card filter"><label for="al-active-only"><input id="al-active-only" type="checkbox" ${activeOnly ? 'checked' : ''}> Active alliances only</label>
+    <span class="muted" style="font-size:14px">${activeOnly ? `${hidden} inactive ${hidden === 1 ? 'alliance' : 'alliances'} hidden` : `Including ${hidden} inactive ${hidden === 1 ? 'alliance' : 'alliances'}`}</span></div>`;
+  return bar('Multiparty alliances', '<span class="note">Electoral, parliamentary and governing alliances</span>') + (all.length > 3 ? searchBox('al-q', 'Search alliances or member parties', state.qAl) : '') + filter + `<div class="grid-a" id="al-grid">${alliances.map((a) => `
     <article class="al" data-s="${esc(allianceKey(a))}" style="${a.soft ? `border-top:5px dashed ${a.color}` : `border-top-color:${a.color}`}" title="${esc(bothNames(a))}${a.soft ? ` · no ${AFF_WORD_L()} of its own; colour ${esc(a.softLabel)}` : ''}">
-      <div class="top" style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="abbr" style="font-size:22px">${esc(a.abbr)}</span><span class="yr">${a.since ? 'since ' + a.since : ''}</span></div>
+      <div class="top" style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="abbr" style="font-size:22px">${esc(a.abbr)}</span><span class="yr">${a.inactive ? (a.since ? a.since + ' · inactive' : 'inactive') : (a.since ? 'since ' + a.since : '')}</span></div>
       <div><h3 style="margin:0;font-size:16px;font-weight:700;line-height:1.25">${esc(a.native || a.english)}</h3>${a.native && a.english && normKey(a.native) !== normKey(a.english) ? `<span class="muted" style="font-size:14px;font-style:italic">${esc(a.english)}</span>` : ''}</div>
       <div class="kv"><div><span>${AFF_WORD()}</span><span>${esc(a.europartyLabel)}</span></div>${a.epGroup ? `<div><span>EP group</span><span>${esc(a.epGroup)}</span></div>` : ''}</div>
       ${a.types.length ? `<div class="tags">${a.types.map((t) => `<span class="tag type">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -3143,7 +3149,10 @@ function applyAllianceRows() {
   const q = (state.qAl || '').trim(), none = document.getElementById('al-none'), n = document.getElementById('al-q-n');
   if (q) { // searching: every match shows, the one-row limit is off
     let k = 0; cards.forEach((c) => { c.hidden = !matches(c.dataset.s || '', q); if (!c.hidden) k++; });
-    wrap.hidden = true; if (none) none.hidden = k > 0; if (n) n.textContent = `${k} of ${cards.length} alliances`;
+    const more = state.activeAlliances ? ALL_ALLIANCES.filter((a) => a.inactive && matches(allianceKey(a), q)).length : 0;
+    wrap.hidden = true;
+    if (none) { none.hidden = k > 0; none.textContent = more ? 'No active alliance matches. Untick “Active alliances only” to see the inactive ones that do.' : 'No alliance matches your search.'; }
+    if (n) n.textContent = `${k} of ${cards.length} alliances${more ? ` · ${more} more among inactive alliances` : ''}`;
     return;
   }
   if (none) none.hidden = true; if (n) n.textContent = '';
@@ -3157,6 +3166,12 @@ function applyAllianceRows() {
   btn.setAttribute('aria-expanded', String(!!state.allAlliances));
 }
 function bindAlliances() {
+  const box = document.getElementById('al-active-only');
+  if (box) box.addEventListener('change', () => {
+    state.activeAlliances = box.checked;
+    const wrap = document.getElementById('alliances');
+    if (wrap) { wrap.innerHTML = viewAlliances(ALL_ALLIANCES, state.activeAlliances); bindAlliances(); postHeight(); }
+  });
   const btn = document.getElementById('al-more'); if (!btn) return;
   btn.onclick = () => { state.allAlliances = !state.allAlliances; applyAllianceRows(); postHeight(); };
   const q = document.getElementById('al-q');
@@ -3290,7 +3305,7 @@ function useFederations(rows) {
   return rows;
 }
 const app = document.getElementById('app');
-let state = { activeOnly: true, showAllIdeo: false, allAlliances: false, qAl: '', qParties: '' };
+let state = { activeOnly: true, activeAlliances: true, showAllIdeo: false, allAlliances: false, qAl: '', qParties: '' };
 
 async function main() {
   const cfg = COUNTRIES[ISO] || {};
@@ -3450,7 +3465,7 @@ async function main() {
   const bindMode = () => document.querySelectorAll('.cmode button').forEach((b) => { b.onclick = () => setMode(b.dataset.m); });
   const render = () => {
     app.innerHTML = viewHeader(cfg) + viewElections(cfg, elections) + viewParliament(cfg, current) + viewPolling(cfg, poll) + viewProjection(projection, cfg) +
-      viewAlliances(alliances.filter((a) => !a.inactive)) + `<div id="parties" style="display:contents">${viewParties(parties, cfg, state.activeOnly)}</div>` + `<div id="legend" style="display:contents">${viewLegend(parties, state.showAllIdeo)}</div>` +
+      `<div id="alliances" style="display:contents">${viewAlliances((ALL_ALLIANCES = alliances), state.activeAlliances)}</div>` + `<div id="parties" style="display:contents">${viewParties(parties, cfg, state.activeOnly)}</div>` + `<div id="legend" style="display:contents">${viewLegend(parties, state.showAllIdeo)}</div>` +
       `<footer>
       <p>${IS_EUROPE ? 'Party labels show Europarty, EP group, documented EP group links and international affiliations;' : 'Party labels and colours show the international party federation (column "International Party Federation");'} the EP seat projection assignment and orientation columns are not used.${merged.length ? ' Duplicate records merged: ' + esc(merged.join('; ')) + '.' : ''}<span id="logo-credit"></span></p>${team.length ? `<p class="team">This page is maintained by ${team.map((t) => `<strong>${esc(t.name)}</strong>${t.since ? ` <span class="muted">(since ${esc(t.since)})</span>` : ''}`).join(', ')}, Europe Elects.</p>` : ''}</footer>`;
     bindFilter(); bindLegend(); bindParl(); bindTimeline(); bindAlliances(); bindProjection(); drawProjection(); bindPolling(); drawPolling(); bindMode();
