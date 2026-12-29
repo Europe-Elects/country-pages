@@ -526,7 +526,7 @@ async function loadCalendar() {
 
 /* ================= EP projection ================= */
 const GROUP_COLORS = { 'EPP': '#3399FF', 'S&D': '#FF0000', 'PfE': '#000000', 'ECR': '#0000FF', 'RE': '#FFD700', 'G/EFA': '#009900', 'LEFT': '#990000', 'ESN': '#70463A', 'NI': '#888780', 'unaffiliated': '#c4c4c4' };
-const GROUP_LABELS = { 'EPP': 'Centre-right EPP', 'S&D': 'Centre-left S&D', 'PfE': 'Right-wing PfE', 'ECR': 'National-conservative ECR', 'RE': 'Liberal RE', 'LEFT': 'Left', 'G/EFA': 'Greens/EFA', 'ESN': 'Far-right ESN', 'NI': 'Non-Inscrits', 'unaffiliated': 'Unaffiliated' };
+const GROUP_LABELS = { 'EPP': 'Centre-right EPP', 'S&D': 'Centre-left S&D', 'PfE': 'Right-wing PfE', 'ECR': 'National-conservative ECR', 'RE': 'Liberal RE', 'LEFT': 'The Left', 'G/EFA': 'Greens/EFA', 'ESN': 'Far-right ESN', 'NI': 'Non-Inscrits', 'unaffiliated': 'Unaffiliated' };
 const GROUP_ORDER = ['EPP', 'S&D', 'PfE', 'ECR', 'RE', 'LEFT', 'G/EFA', 'ESN', 'NI', 'unaffiliated'];
 const GROUP_ALIASES = { 'renew': 'RE', 'renew europe': 'RE', 'greens/efa': 'G/EFA', 'greens': 'G/EFA', 'the left': 'LEFT', 'left': 'LEFT', 'patriots': 'PfE', 'pfe': 'PfE', 'ni': 'NI', 'non-inscrits': 'NI', 'unaffiliated': 'unaffiliated', 'new': 'unaffiliated' };
 const normGroup = (g) => { const t = String(g || '').trim(); return GROUP_COLORS[t] ? t : (GROUP_ALIASES[t.toLowerCase()] || t); };
