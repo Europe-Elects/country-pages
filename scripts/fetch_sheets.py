@@ -5,14 +5,16 @@ the page code contains no Sheet links, and the Sheets themselves can stay privat
 Usage: python3 scripts/fetch_sheets.py <output folder>
 Environment:
   GOOGLE_TOKEN          short-lived token from google-github-actions/auth (keyless login)
-  PARTY_DB_SHEET_ID, CALENDAR_SHEET_ID, PROJECTION_SHEET_ID, HEADLINE_SHEET_ID   (repository secrets)
+  PARTY_DB_SHEET_ID, CALENDAR_SHEET_ID, PROJECTION_SHEET_ID, HEADLINE_SHEET_ID, EP_SEATS_SHEET_ID   (repository secrets)
 Each Sheet must be shared with ee-sheets-reader@project-6c08a079-4a01-46eb-aaf.iam.gserviceaccount.com (Viewer).
 """
 import csv, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 API = 'https://sheets.googleapis.com/v4/spreadsheets/'
 
-# name, Sheet (secret name), tab (gid, or '#1' = first tab), format, fallback gid
+# name, Sheet (secret name), tab (gid, '#1' = first tab, or '=Title' = the tab with that name), format, fallback gid
+# Only the tabs listed here are read and published. The EP seats sheet also has tabs that must never be
+# published (e.g. contacts), so it is read by tab name, never by position.
 TABS = [
     ('parties',    'PARTY_DB_SHEET_ID',   '0',         'csv',  None),
     ('alliances',  'PARTY_DB_SHEET_ID',   '860650586', 'csv',  None),
@@ -24,10 +26,11 @@ TABS = [
     ('projection', 'PROJECTION_SHEET_ID', '#1',        'json', None),   # home page
     ('projection-me', 'PROJECTION_SHEET_ID', '1617740320', 'csv', None), # Montenegro's own tab (Montenegro page only)
     ('headline',   'HEADLINE_SHEET_ID',   '#1',        'json', None),   # home page
+    ('ep-seats',   'EP_SEATS_SHEET_ID',   '=Seats 2024-2029', 'csv', None), # home page: group totals per month
 ]
 
 # Tabs whose failure doesn't stop the build: the page then simply shows no section for them.
-OPTIONAL = {'projection-me'}
+OPTIONAL = {'projection-me', 'ep-seats'}
 
 def get(url):
     req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GOOGLE_TOKEN']})
@@ -49,6 +52,11 @@ def tab_title(sheet_id, tab):
         meta = get(API + sheet_id + '?fields=sheets.properties(sheetId,title,index)')
         _tabs[sheet_id] = sorted((s['properties'] for s in meta['sheets']), key=lambda p: p.get('index', 0))
     props = _tabs[sheet_id]
+    if tab.startswith('='):
+        for p in props:
+            if p['title'].strip() == tab[1:]:
+                return p['title']
+        raise RuntimeError(f'no tab named {tab[1:]!r}')
     if tab.startswith('#'):
         return props[int(tab[1:]) - 1]['title']
     for p in props:
@@ -82,6 +90,8 @@ def main(out):
     failed = []
     for name, secret, tab, fmt, fallback in TABS:
         sheet_id = os.environ.get(secret, '').strip()
+        if not sheet_id and name in OPTIONAL:
+            print(f'warning: secret {secret} is missing; {name}.{fmt} not written'); continue
         if not sheet_id:
             failed.append(f'{name}: secret {secret} is missing'); continue
         try:
