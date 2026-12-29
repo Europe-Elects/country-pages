@@ -401,10 +401,10 @@ const SHEETS_BASE = 'https://europe-elects.github.io/country-pages/sheets/';
 const CALENDAR_URL = SHEETS_BASE + 'calendar.csv';
 const CALENDAR_ROWS = 6;          // upcoming elections listed at first; "Show more" adds this many each time
 const CALENDAR_SKIP_BY_ELECTIONS = true;
-// EP projection: per-country sheet (one column per month, e.g. "Sep-26") and the headline sheet (group, 2024 result, current).
+// EP projection: per-country sheet (one column per month, e.g. "Sep-26"), used for the map.
+// Changes are measured from the first month (July 2024, the Parliament as constituted after the election).
 const PROJ_URL = SHEETS_BASE + 'projection.json';
-const HEADLINE_URL = SHEETS_BASE + 'headline.json';
-// Group totals per month (EP projection sheet, tab "Seats 2024-2029": one row per month, one column per group).
+// Group totals per month (EP projection sheet, tab "Seats All Time": one row per month, one column per group; the page uses July 2024 on).
 // When it can be read it is the source for the bars and the trend; the per-country map still comes from projection.json.
 const EP_SEATS_URL = SHEETS_BASE + 'ep-seats.csv';
 const EP_SEATS = 720;
@@ -549,7 +549,7 @@ function seatsTimeline(text) {
   const parse = (l) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
   const heads = parse(lines[0]).map(groupOf), months = [], totals = [];
   lines.slice(1).map(parse).forEach((c) => {
-    const m = String(c[0]).trim().match(/^(\d{4})-(\d{2})/); if (!m) return;
+    const m = String(c[0]).trim().match(/^(\d{4})-(\d{2})/); if (!m || +m[1] * 12 + +m[2] < 2024 * 12 + 7) return; // current term only
     const t = {}; heads.forEach((g, i) => { if (!g || i === 0) return; const v = parseFloat(String(c[i] || '').replace(',', '.')); if (isFinite(v)) t[g] = (t[g] || 0) + v; });
     if (!Object.values(t).some((v) => v > 0)) return; // months not filled in yet
     months.push(new Date(+m[1], +m[2] - 1, 1)); totals.push(t);
@@ -560,8 +560,7 @@ let P = null; // { months:[Date], data:[{country:{group:seats}}], totals:[{group
 async function loadProjection() {
   const bars = document.getElementById('eeh-bars');
   try {
-    const [rows, head, seats] = await Promise.all([fetch(PROJ_URL).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch(HEADLINE_URL).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    const [rows, seats] = await Promise.all([fetch(PROJ_URL).then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch(EP_SEATS_URL).then((r) => (r.ok ? r.text() : '')).then(seatsTimeline).catch(() => null)]);
     if (!rows.length && !seats) throw new Error('no rows in the projection sheet');
     const cols = rows.length ? Object.keys(rows[0]).map((k) => ({ k, d: monthOf(k) })).filter((x) => x.d).sort((a, b) => a.d - b.d) : [];
@@ -577,24 +576,16 @@ async function loadProjection() {
     });
     // Drop months without any data (e.g. an empty column for the coming month).
     for (let i = cols.length - 1; i >= 0; i--) if (!Object.keys(totals[i]).length) { cols.splice(i, 1); data.splice(i, 1); totals.splice(i, 1); }
-    const r2024 = {}, headNow = {};
-    head.forEach((r) => {
-      // Label = the text column; "2024" column = the 2024 result; the other number = current projection.
-      const ent = Object.entries(r), lab = ent.find(([, v]) => !isFinite(parseFloat(v))), nums = ent.filter(([, v]) => isFinite(parseFloat(v)));
-      const n24 = nums.find(([k]) => /2024/.test(k)) || nums[0], nCur = nums.find((x) => x !== n24);
-      const label = lab ? lab[1] : '', a = n24 ? n24[1] : '', b = nCur ? nCur[1] : ''; const rule = HEADLINE_RULES.find(([re]) => re.test(String(label || '').trim())); if (!rule) return;
-      const v24 = parseFloat(a), cur = parseFloat(b);
-      if (isFinite(v24)) r2024[rule[1]] = v24;
-      if (isFinite(cur)) headNow[rule[1]] = cur; // headline sheet is authoritative for the latest month's bars
-    });
     if (seats) {
       // Group totals from the seats sheet; each month's map uses the latest per-country month up to it.
       const key = (d) => d.getFullYear() * 12 + d.getMonth(), byMonth = cols.map((c, i) => [key(c.d), data[i]]);
       const mapData = seats.months.map((d) => { const k = key(d), hit = byMonth.filter(([m]) => m <= k).pop(); return hit ? hit[1] : (byMonth[0] ? byMonth[0][1] : {}); });
       const mapMonth = seats.months.map((d) => { const k = key(d), hit = cols.filter((c) => key(c.d) <= k).pop(); return hit ? hit.d : (cols[0] ? cols[0].d : null); });
-      let r2024Label = null; if (!Object.keys(r2024).length) { Object.assign(r2024, seats.totals[0]); r2024Label = monthTxt(seats.months[0]); }
-      P = { months: seats.months, data: mapData, mapMonth, totals: seats.totals, r2024, r2024Label, headNow: {}, sel: seats.months.length - 1 };
-    } else P = { months: cols.map((c) => c.d), data, mapMonth: cols.map((c) => c.d), totals, r2024, headNow, sel: cols.length - 1 };
+      // Baseline = the sheet's first month (the Parliament as constituted after the 2024 election), the same
+      // baseline as the EP projection page, so both pages show the same changes.
+      const base = { ...seats.totals[0] }, r2024Label = null;
+      P = { months: seats.months, data: mapData, mapMonth, totals: seats.totals, r2024: base, r2024Label, headNow: {}, sel: seats.months.length - 1 };
+    } else P = { months: cols.map((c) => c.d), data, mapMonth: cols.map((c) => c.d), totals, r2024: { ...totals[0] }, r2024Label: null, headNow: {}, sel: cols.length - 1 };
     drawBars(); drawTrend(); if (P.data.some((m) => Object.keys(m).length)) drawMap();
   } catch (e) {
     bars.innerHTML = `<div class="eeh-status err">Couldn't load the projection (${esc(e.message)}). Check that the sheets are shared as “Anyone with the link can view”.</div>`;
