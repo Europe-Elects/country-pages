@@ -5,7 +5,7 @@ the page code contains no Sheet links, and the Sheets themselves can stay privat
 Usage: python3 scripts/fetch_sheets.py <output folder>
 Environment:
   GOOGLE_TOKEN          short-lived token from google-github-actions/auth (keyless login)
-  PARTY_DB_SHEET_ID, CALENDAR_SHEET_ID, PROJECTION_SHEET_ID, HEADLINE_SHEET_ID, EP_SEATS_SHEET_ID   (repository secrets)
+  PARTY_DB_SHEET_ID, CALENDAR_SHEET_ID, PROJECTION_SHEET_ID, EP_SEATS_SHEET_ID   (repository secrets)
 Each Sheet must be shared with ee-sheets-reader@project-6c08a079-4a01-46eb-aaf.iam.gserviceaccount.com (Viewer).
 """
 import csv, json, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -25,8 +25,7 @@ TABS = [
     ('projection', 'PROJECTION_SHEET_ID', '0',         'csv',  None),   # country pages
     ('projection', 'PROJECTION_SHEET_ID', '#1',        'json', None),   # home page
     ('projection-me', 'PROJECTION_SHEET_ID', '1617740320', 'csv', None), # Montenegro's own tab (Montenegro page only)
-    ('headline',   'HEADLINE_SHEET_ID',   '#1',        'json', None),   # home page
-    ('ep-seats',   'EP_SEATS_SHEET_ID',   '=Seats 2024-2029', 'csv', None), # home page: group totals per month
+    ('ep-seats',   'EP_SEATS_SHEET_ID',   '=Seats All Time', 'csv', None), # home page: group totals per month (from July 2024)
 ]
 
 # Tabs whose failure doesn't stop the build: the page then simply shows no section for them.
