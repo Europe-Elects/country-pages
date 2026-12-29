@@ -57,7 +57,6 @@ jobs:
           PARTY_DB_SHEET_ID: ${{ secrets.PARTY_DB_SHEET_ID }}
           CALENDAR_SHEET_ID: ${{ secrets.CALENDAR_SHEET_ID }}
           PROJECTION_SHEET_ID: ${{ secrets.PROJECTION_SHEET_ID }}
-          HEADLINE_SHEET_ID: ${{ secrets.HEADLINE_SHEET_ID }}
           EP_SEATS_SHEET_ID: ${{ secrets.EP_SEATS_SHEET_ID }}
         run: python3 scripts/fetch_sheets.py site/sheets
 
