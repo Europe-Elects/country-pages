@@ -280,24 +280,8 @@
   <div class="eeh-row">
     <div class="eeh-col-stack">
       <div class="eeh-feature">
-        <!-- Featured: Spain election night (post 8034703). Change the link and texts for the next featured election. -->
-        <a class="eeh-feat" href="/?p=8034703">
-          <span class="eeh-feat-im eeh-feat-svg" aria-hidden="true">
-            <svg viewBox="0 0 190 110" preserveAspectRatio="xMidYMid slice"><rect width="190" height="110" fill="#f4f1e8"/>
-              <g transform="translate(95 96)">
-                <path d="M-72 0 A72 72 0 0 1 72 0" fill="none" stroke="#1a2b4a" stroke-width="9" stroke-dasharray="7 4"/>
-                <path d="M-54 0 A54 54 0 0 1 54 0" fill="none" stroke="#3399FF" stroke-width="9" stroke-dasharray="7 4"/>
-                <path d="M-36 0 A36 36 0 0 1 36 0" fill="none" stroke="#FF0000" stroke-width="9" stroke-dasharray="7 4"/>
-                <line x1="0" y1="-84" x2="0" y2="4" stroke="#1a2b4a" stroke-width="1.5" stroke-dasharray="3 3"/>
-              </g></svg>
-          </span>
-          <span class="eeh-feat-tx">
-            <span class="eeh-feat-k"><i class="eeh-feat-live"></i>Live · 29 November</span>
-            <span class="eeh-feat-t">Spain · National parliament election</span>
-            <span class="eeh-feat-s">Election-day polls, results, seats and maps for Congress</span>
-          </span>
-          <span class="eeh-feat-go" aria-hidden="true">→</span>
-        </a>
+        <!-- Featured election: set in scripts/build_home.py (FEATURED). -->
+        __FEATURE__
       </div>
       <section class="eeh-panel">
         <a class="eeh-bar" href="https://europeelects.eu/ep2029"><span class="t">European Parliament Projection</span><span class="m">More →</span></a>
@@ -420,6 +404,9 @@ const CALENDAR_SKIP_BY_ELECTIONS = true;
 // EP projection: per-country sheet (one column per month, e.g. "Sep-26") and the headline sheet (group, 2024 result, current).
 const PROJ_URL = SHEETS_BASE + 'projection.json';
 const HEADLINE_URL = SHEETS_BASE + 'headline.json';
+// Group totals per month (EP projection sheet, tab "Seats 2024-2029": one row per month, one column per group).
+// When it can be read it is the source for the bars and the trend; the per-country map still comes from projection.json.
+const EP_SEATS_URL = SHEETS_BASE + 'ep-seats.csv';
 const EP_SEATS = 720;
 // Latest articles: WordPress REST API of the site (hidden if it can't be reached).
 const POSTS_API = 'https://europeelects.eu/wp-json/wp/v2/posts?per_page=3&_embed=wp:term';
@@ -543,7 +530,7 @@ const GROUP_LABELS = { 'EPP': 'Centre-right EPP', 'S&D': 'Centre-left S&D', 'PfE
 const GROUP_ORDER = ['EPP', 'S&D', 'PfE', 'ECR', 'RE', 'LEFT', 'G/EFA', 'ESN', 'NI', 'unaffiliated'];
 const GROUP_ALIASES = { 'renew': 'RE', 'renew europe': 'RE', 'greens/efa': 'G/EFA', 'greens': 'G/EFA', 'the left': 'LEFT', 'left': 'LEFT', 'patriots': 'PfE', 'pfe': 'PfE', 'ni': 'NI', 'non-inscrits': 'NI', 'unaffiliated': 'unaffiliated', 'new': 'unaffiliated' };
 const normGroup = (g) => { const t = String(g || '').trim(); return GROUP_COLORS[t] ? t : (GROUP_ALIASES[t.toLowerCase()] || t); };
-const HEADLINE_RULES = [[/centre-?right/i, 'EPP'], [/centre-?left/i, 'S&D'], [/right-?wing/i, 'PfE'], [/national-?conse/i, 'ECR'], [/liberal/i, 'RE'], [/greens/i, 'G/EFA'], [/far-?right/i, 'ESN'], [/non-?inscrits/i, 'NI'], [/unaffiliated/i, 'unaffiliated'], [/left/i, 'LEFT']];
+const HEADLINE_RULES = [[/centre-?right/i, 'EPP'], [/centre-?left/i, 'S&D'], [/right-?wing/i, 'PfE'], [/national-?conse/i, 'ECR'], [/liberal/i, 'RE'], [/greens/i, 'G/EFA'], [/far-?right/i, 'ESN'], [/non[-\s]?inscrits/i, 'NI'], [/unaffiliated/i, 'unaffiliated'], [/left/i, 'LEFT']];
 const NAME_TO_ISO = { 'Austria': '040', 'Belgium': '056', 'Bulgaria': '100', 'Croatia': '191', 'Cyprus': '196', 'Czechia': '203', 'Czech Republic': '203', 'Denmark': '208', 'Estonia': '233', 'Finland': '246', 'France': '250', 'Germany': '276', 'Greece': '300', 'Hungary': '348', 'Ireland': '372', 'Italy': '380', 'Latvia': '428', 'Lithuania': '440', 'Luxembourg': '442', 'Malta': '470', 'Netherlands': '528', 'Poland': '616', 'Portugal': '620', 'Romania': '642', 'Slovakia': '703', 'Slovenia': '705', 'Spain': '724', 'Sweden': '752' };
 const ISO_TO_NAME = {}; Object.entries(NAME_TO_ISO).forEach(([n, i]) => { if (!ISO_TO_NAME[i]) ISO_TO_NAME[i] = n; });
 
@@ -553,18 +540,35 @@ function monthOf(h) {
   const i = MON.indexOf(m[1].slice(0, 3).toLowerCase()); if (i < 0) return null;
   return new Date(m[2].length === 2 ? 2000 + +m[2] : +m[2], i, 1);
 }
+// Group code from a short code ("EPP") or a long label ("Centre-right EPP", "Non Inscrits").
+const groupOf = (h) => { const t = String(h || '').trim(); if (!t) return null; if (GROUP_COLORS[normGroup(t)]) return normGroup(t); const r = HEADLINE_RULES.find(([re]) => re.test(t)); return r ? r[1] : normGroup(t); };
+// Seats sheet as CSV: first column = date (2024-07-01), header = group names ("Centre-right EPP", "Non Inscrits", …).
+function seatsTimeline(text) {
+  const lines = String(text || '').split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return null;
+  const parse = (l) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+  const heads = parse(lines[0]).map(groupOf), months = [], totals = [];
+  lines.slice(1).map(parse).forEach((c) => {
+    const m = String(c[0]).trim().match(/^(\d{4})-(\d{2})/); if (!m) return;
+    const t = {}; heads.forEach((g, i) => { if (!g || i === 0) return; const v = parseFloat(String(c[i] || '').replace(',', '.')); if (isFinite(v)) t[g] = (t[g] || 0) + v; });
+    if (!Object.values(t).some((v) => v > 0)) return; // months not filled in yet
+    months.push(new Date(+m[1], +m[2] - 1, 1)); totals.push(t);
+  });
+  return months.length ? { months, totals } : null;
+}
 let P = null; // { months:[Date], data:[{country:{group:seats}}], totals:[{group:seats}], r2024, sel }
 async function loadProjection() {
   const bars = document.getElementById('eeh-bars');
   try {
-    const [rows, head] = await Promise.all([fetch(PROJ_URL).then((r) => { if (!r.ok) throw new Error('projection sheet HTTP ' + r.status); return r.json(); }),
-      fetch(HEADLINE_URL).then((r) => (r.ok ? r.json() : [])).catch(() => [])]);
-    if (!rows.length) throw new Error('no rows in the projection sheet');
-    const cols = Object.keys(rows[0]).map((k) => ({ k, d: monthOf(k) })).filter((x) => x.d).sort((a, b) => a.d - b.d);
-    if (!cols.length) throw new Error('no month columns found');
+    const [rows, head, seats] = await Promise.all([fetch(PROJ_URL).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch(HEADLINE_URL).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch(EP_SEATS_URL).then((r) => (r.ok ? r.text() : '')).then(seatsTimeline).catch(() => null)]);
+    if (!rows.length && !seats) throw new Error('no rows in the projection sheet');
+    const cols = rows.length ? Object.keys(rows[0]).map((k) => ({ k, d: monthOf(k) })).filter((x) => x.d).sort((a, b) => a.d - b.d) : [];
+    if (!cols.length && !seats) throw new Error('no month columns found');
     const data = cols.map(() => ({})), totals = cols.map(() => ({}));
     rows.forEach((r) => {
-      const c = String(r['Country'] || '').trim(), g = normGroup(r['EU Parliament group']); if (!c || !g) return;
+      const c = String(r['Country'] || '').trim(), g = groupOf(r['EU Parliament group']); if (!c || !g) return;
       cols.forEach(({ k }, i) => {
         const v = parseFloat(String(r[k] || '').replace(',', '.')); if (!isFinite(v)) return;
         (data[i][c] = data[i][c] || {})[g] = (data[i][c][g] || 0) + v;
@@ -583,8 +587,15 @@ async function loadProjection() {
       if (isFinite(v24)) r2024[rule[1]] = v24;
       if (isFinite(cur)) headNow[rule[1]] = cur; // headline sheet is authoritative for the latest month's bars
     });
-    P = { months: cols.map((c) => c.d), data, totals, r2024, headNow, sel: cols.length - 1 };
-    drawBars(); drawTrend(); drawMap();
+    if (seats) {
+      // Group totals from the seats sheet; each month's map uses the latest per-country month up to it.
+      const key = (d) => d.getFullYear() * 12 + d.getMonth(), byMonth = cols.map((c, i) => [key(c.d), data[i]]);
+      const mapData = seats.months.map((d) => { const k = key(d), hit = byMonth.filter(([m]) => m <= k).pop(); return hit ? hit[1] : (byMonth[0] ? byMonth[0][1] : {}); });
+      const mapMonth = seats.months.map((d) => { const k = key(d), hit = cols.filter((c) => key(c.d) <= k).pop(); return hit ? hit.d : (cols[0] ? cols[0].d : null); });
+      let r2024Label = null; if (!Object.keys(r2024).length) { Object.assign(r2024, seats.totals[0]); r2024Label = monthTxt(seats.months[0]); }
+      P = { months: seats.months, data: mapData, mapMonth, totals: seats.totals, r2024, r2024Label, headNow: {}, sel: seats.months.length - 1 };
+    } else P = { months: cols.map((c) => c.d), data, mapMonth: cols.map((c) => c.d), totals, r2024, headNow, sel: cols.length - 1 };
+    drawBars(); drawTrend(); if (P.data.some((m) => Object.keys(m).length)) drawMap();
   } catch (e) {
     bars.innerHTML = `<div class="eeh-status err">Couldn't load the projection (${esc(e.message)}). Check that the sheets are shared as “Anyone with the link can view”.</div>`;
   }
@@ -594,7 +605,7 @@ function drawBars() {
   const t = P.sel === P.totals.length - 1 && Object.keys(P.headNow).length ? { ...P.totals[P.sel], ...P.headNow } : P.totals[P.sel], groups = GROUP_ORDER.filter((g) => t[g] != null);
   const max = Math.max(1, ...groups.map((g) => t[g]));
   const hasBase = Object.keys(P.r2024).length > 0;
-  document.getElementById('eeh-bars').innerHTML = `<p class="eeh-h">Projected seats, ${esc(monthTxt(P.months[P.sel]))}${hasBase ? ' <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#8a8a86">(change vs. 2024 election)</span>' : ''}</p>`
+  document.getElementById('eeh-bars').innerHTML = `<p class="eeh-h">Projected seats, ${esc(monthTxt(P.months[P.sel]))}${hasBase ? ' <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#8a8a86">(change vs. ' + esc(P.r2024Label || '2024 election') + ')</span>' : ''}</p>`
     + groups.map((g) => {
       const ch = hasBase ? Math.round(t[g] - (P.r2024[g] || 0)) : null;
       return `<div class="r"><div class="l">${esc(GROUP_LABELS[g] || g)}</div><div class="tr"><div class="f" style="width:${t[g] / max * 100}%;background:${GROUP_COLORS[g] || '#888'}"></div></div>
@@ -697,7 +708,7 @@ function drawMap() {
       .on('mousemove', function (ev, d) {
         const g = P.data[P.sel][d.name]; if (!g) { tip.style.display = 'none'; return; }
         const sorted = Object.entries(g).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), tot = sorted.reduce((a, [, v]) => a + v, 0);
-        tip.innerHTML = `<strong>${esc(d.name)}</strong>` + sorted.map(([k, v]) => `<div><i style="background:${GROUP_COLORS[k] || '#888'}"></i>${esc(GROUP_LABELS[k] || k)}: <b>${v}</b></div>`).join('') + `<div class="tot">${tot} seats · ${esc(monthTxt(P.months[P.sel]))}</div>`;
+        tip.innerHTML = `<strong>${esc(d.name)}</strong>` + sorted.map(([k, v]) => `<div><i style="background:${GROUP_COLORS[k] || '#888'}"></i>${esc(GROUP_LABELS[k] || k)}: <b>${v}</b></div>`).join('') + `<div class="tot">${tot} seats · ${esc(monthTxt(P.mapMonth[P.sel] || P.months[P.sel]))}</div>`;
         tip.style.display = 'block';
         const r = wrap.getBoundingClientRect(); let x = ev.clientX - r.left + 14; if (x + 230 > r.width) x -= 250;
         tip.style.left = x + 'px'; tip.style.top = (ev.clientY - r.top - 10) + 'px';
