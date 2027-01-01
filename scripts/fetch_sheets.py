@@ -29,7 +29,7 @@ TABS = [
 ]
 
 # Tabs whose failure doesn't stop the build: the page then simply shows no section for them.
-OPTIONAL = {'projection-me', 'ep-seats'}
+OPTIONAL = {'projection-me', 'ep-seats', 'party-db'}
 
 def get(url):
     req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GOOGLE_TOKEN']})
@@ -98,6 +98,9 @@ def main(out):
                 rows = rows_of(sheet_id, tab)
             except RuntimeError:
                 if not fallback: raise
+                rows = []
+            if len(rows) < 2 and fallback:   # tab missing or emptied: use the fallback tab
+                print(f'warning: {name}: tab {tab} is missing or empty, using tab {fallback}')
                 rows = rows_of(sheet_id, fallback)
             if len(rows) < 2:
                 raise RuntimeError('tab is empty')
